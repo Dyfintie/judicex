@@ -1464,7 +1464,7 @@ function renderDedicatedDashboard() {
   ];
   return `
     <div class="space-y-4">
-      ${pageSection("Visualizzazioni", `
+      ${pageSection("Visualizations", `
         <div class="text-xs">${renderVisualizationMarkup(state.visualizations || {}, "md:grid-cols-6")}</div>
       `)}
       ${pageSection("Key Facts", facts.length ? `
@@ -1485,7 +1485,7 @@ function renderDedicatedSearch() {
     ["memory", "Assistant Memory"],
   ];
   return `
-    ${pageSection("Ricerca", `
+    ${pageSection("Search", `
       <div class="space-y-2">
         <input id="pageSearchQuery" class="h-10 rounded-md border border-line px-3 text-sm outline-none focus:border-ink" value="${escapeHtml(state.pageSearch.query || "")}" placeholder="Search for chats, messages, matters, documents...">
         <select id="pageSearchScope" class="h-10 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">
@@ -1518,7 +1518,7 @@ function renderSearchResults() {
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="rounded-full border border-line bg-gray-50 px-2 py-1 text-[11px] uppercase tracking-wide text-gray-500">${escapeHtml(searchTypeLabel(item.type))}</span>
-                <span class="truncate text-sm font-semibold text-ink">${escapeHtml(item.title || "Risultato")}</span>
+                <span class="truncate text-sm font-semibold text-ink">${escapeHtml(item.title || "Result")}</span>
               </div>
               <div class="mt-1 text-xs text-gray-500">${escapeHtml(item.subtitle || "")}</div>
             </div>
@@ -1539,7 +1539,7 @@ function searchTypeLabel(type) {
     document: "Document",
     fact: "Fatto",
     memory: "Memoria",
-  }[type] || "Risultato";
+  }[type] || "Result";
 }
 
 function formatDateShort(value) {
@@ -1858,8 +1858,8 @@ function memoryKindLabel(kind) {
     instruction: "Istruzione",
     lesson: "Lezione",
     decision: "Decisione",
-    note: "Nota",
-  }[kind] || kind || "Nota";
+    note: "Note",
+  }[kind] || kind || "Note";
 }
 
 function renderDedicatedSources() {
