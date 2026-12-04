@@ -683,7 +683,7 @@ function renderMatterDocuments(documents) {
             <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(kind)}${created ? ` · ${escapeHtml(created)}` : ""}</div>
           </div>
           <div class="mt-3 flex flex-wrap items-center gap-2">
-            <button data-document-id="${escapeHtml(document.id)}" class="open-document rounded-md bg-ink px-2 py-1 text-xs font-medium text-white" type="button">Apri</button>
+            <button data-document-id="${escapeHtml(document.id)}" class="open-document rounded-md bg-ink px-2 py-1 text-xs font-medium text-white" type="button">Open</button>
             <a class="rounded-md border border-line px-2 py-1 text-xs text-gray-600 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download" target="_blank">Download</a>
             <a class="rounded-md border border-line px-2 py-1 text-xs text-gray-600 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download?format=docx" target="_blank">DOCX</a>
             <select data-document-id="${escapeHtml(document.id)}" class="document-folder-select h-7 max-w-full rounded-md border border-line px-2 text-xs text-gray-600">
@@ -1122,7 +1122,7 @@ function appendArtifactCard(artifact, document = null) {
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
             <button data-artifact-open="${escapeHtml(artifact.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Preview</button>
-            <a class="h-8 rounded-md bg-ink px-3 py-2 text-xs font-medium text-white hover:bg-black" href="${downloadUrl}">Scarica</a>
+            <a class="h-8 rounded-md bg-ink px-3 py-2 text-xs font-medium text-white hover:bg-black" href="${downloadUrl}">Download</a>
           </div>
         </div>
       </div>
@@ -1481,7 +1481,7 @@ function renderDedicatedSearch() {
     ["chat", "Chat"],
     ["matters", "Matters"],
     ["documents", "Documents"],
-    ["facts", "Fatti"],
+    ["facts", "Facts"],
     ["memory", "Assistant Memory"],
   ];
   return `
@@ -1584,7 +1584,7 @@ function renderPageDocumentCard(document) {
       <div class="truncate text-sm font-medium text-ink">${escapeHtml(title)}</div>
       <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(kind)}${created ? ` · ${escapeHtml(created)}` : ""}</div>
       <div class="mt-3 flex flex-wrap gap-2">
-        <button data-page-action="open-document" data-document-id="${escapeHtml(document.id)}" class="h-8 rounded-md bg-ink px-3 text-xs font-medium text-white" type="button">Apri</button>
+        <button data-page-action="open-document" data-document-id="${escapeHtml(document.id)}" class="h-8 rounded-md bg-ink px-3 text-xs font-medium text-white" type="button">Open</button>
         <button data-page-action="open-document-panel" data-document-id="${escapeHtml(document.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Pannello</button>
         <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download" target="_blank">Download</a>
         <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download?format=docx" target="_blank">DOCX</a>
@@ -1639,7 +1639,7 @@ function renderDedicatedWorkflows() {
         <input id="pageWorkflowLabel" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Nome workflow" value="${escapeHtml(state.pageWorkflow.label || "")}">
         <textarea id="pageWorkflowRequirements" rows="12" class="mt-3 w-full resize-y rounded-md border border-line p-3 font-mono text-xs leading-5 outline-none focus:border-ink" placeholder="One requirement per line: Label | fact keywords | doc keywords | required/optional | suggestion">${escapeHtml(state.pageWorkflow.requirements || "")}</textarea>
         <div class="mt-3 flex flex-wrap gap-2">
-          <button data-page-action="create-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Crea e usa</button>
+          <button data-page-action="create-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Create and use</button>
           <button data-page-action="update-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Update selected</button>
         </div>
         <div id="pageWorkflowStatus" class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageWorkflow.status || "")}</div>
@@ -2169,23 +2169,23 @@ function renderDedicatedMatters() {
           <div class="min-w-0">
             <div class="line-clamp-2 text-sm font-semibold leading-5 text-ink">${escapeHtml(matter.title)}</div>
             <div class="mt-2 truncate text-xs text-gray-500">${escapeHtml(matter.client_name || "No client")}</div>
-            <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(matter.area || "Area non indicata")}</div>
+            <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(matter.area || "No area")}</div>
           </div>
         </button>
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
-          <button data-page-action="select-matter" data-matter-id="${escapeHtml(matter.id)}" class="h-8 rounded-md border border-line px-3 text-xs font-medium text-gray-700 hover:bg-gray-50" type="button">Apri</button>
+          <button data-page-action="select-matter" data-matter-id="${escapeHtml(matter.id)}" class="h-8 rounded-md border border-line px-3 text-xs font-medium text-gray-700 hover:bg-gray-50" type="button">Open</button>
           <button data-page-action="delete-matter" data-matter-id="${escapeHtml(matter.id)}" class="h-8 rounded-md px-3 text-xs font-medium text-gray-500 hover:bg-gray-100 hover:text-ink" type="button">Delete</button>
         </div>
       </article>
     `).join("")
-    : `<div class="rounded-md border border-dashed border-line bg-white px-4 py-10 text-center text-sm text-gray-500">No matters. Crea il primo dalla sezione sopra.</div>`;
+    : `<div class="rounded-md border border-dashed border-line bg-white px-4 py-10 text-center text-sm text-gray-500">Create your first matter above.</div>`;
   return `
     <div class="space-y-4">
       ${pageSection("New matter", `
         <input id="pageMatterTitle" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Matter title">
         <input id="pageMatterClient" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Client">
         <input id="pageMatterArea" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Area" value="${escapeHtml(els.areaInput.value || state.defaults.area || "civile")}">
-        <textarea id="pageMatterSummary" rows="5" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm outline-none focus:border-ink" placeholder="Sintesi"></textarea>
+        <textarea id="pageMatterSummary" rows="5" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm outline-none focus:border-ink" placeholder="Summary"></textarea>
         <button data-page-action="create-matter" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Create matter</button>
         <div id="pageMatterStatus" class="mt-3 text-sm text-gray-500"></div>
       `)}
@@ -2198,11 +2198,11 @@ function renderVisualizationMarkup(payload, gridClass = "grid-cols-3") {
   const kpis = payload.kpis || {};
   const kpiItems = [
     ["Documents", kpis.documents || 0],
-    ["Fatti", kpis.facts || 0],
-    ["Cartelle", kpis.folders || 0],
-    ["Parti", kpis.parties || 0],
-    ["Importi", kpis.amounts || 0],
-    ["Scadenze", kpis.deadlines || 0],
+    ["Facts", kpis.facts || 0],
+    ["Folders", kpis.folders || 0],
+    ["Parties", kpis.parties || 0],
+    ["Amounts", kpis.amounts || 0],
+    ["Deadlines", kpis.deadlines || 0],
   ];
   return `
     <div class="grid ${gridClass} gap-2">
