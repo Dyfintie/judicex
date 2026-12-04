@@ -1,7 +1,11 @@
 {
   "name": "opposizione_decreto_ingiuntivo",
   "title": "Opposition to Payment Order (Opposizione decreto ingiuntivo)",
-  "required_articles": ["641", "645", "647"],
+  "required_articles": [
+    "641",
+    "645",
+    "647"
+  ],
   "required_params": [
     "opponente",
     "opposto",
@@ -12,20 +16,20 @@
   ],
   "sections": [
     {
-      "heading": "On.le Tribunale di {tribunale}",
-      "body": "L'opponente {opponente} propone opposizione al decreto ingiuntivo n. {decreto_numero}, notificato in data {data_notifica}, emesso a favore di {opposto}."
+      "heading": "To the Court of {tribunale}",
+      "body": "{opponente} files an opposition to payment order no. {decreto_numero}, served on {data_notifica}, which was issued in favor of {opposto}."
     },
     {
-      "heading": "Tempestività",
-      "body": "L'opposizione è proposta entro il termine di legge, in conformità con quanto disposto dall'{ARTICLES.641} e dall'{ARTICLES.645}; ne consegue che il decreto non può divenire esecutivo per mancata opposizione ai sensi dell'{ARTICLES.647}."
+      "heading": "Timeliness",
+      "body": "The opposition is filed within the statutory deadline under {ARTICLES.641} and {ARTICLES.645}. The order therefore cannot become enforceable for failure to file an opposition under {ARTICLES.647}."
     },
     {
-      "heading": "Motivi di opposizione",
+      "heading": "Grounds for opposition",
       "body": "{motivi_opposizione}"
     },
     {
-      "heading": "PQM",
-      "body": "Si chiede revoca del decreto ingiuntivo opposto, con condanna alle spese. Si richiamano: {ARTICLE_BLOCK}."
+      "heading": "Relief requested",
+      "body": "The applicant requests that the contested payment order be set aside and that costs be awarded. Authorities cited: {ARTICLE_BLOCK}."
     }
   ]
 }

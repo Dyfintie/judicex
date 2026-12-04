@@ -601,7 +601,7 @@ function renderMatterList() {
       return `
         <button data-matter-id="${escapeHtml(matter.id)}" class="matter-item mb-1 w-full rounded-md px-3 py-3 text-left hover:bg-slate-50 ${active ? "is-active" : ""}">
           <div class="truncate text-sm font-medium">${escapeHtml(matter.title)}</div>
-          <div class="mt-1 truncate text-xs text-muted">${escapeHtml(matter.client_name || "Senza cliente")} · ${escapeHtml(matter.area || "area")}</div>
+          <div class="mt-1 truncate text-xs text-muted">${escapeHtml(matter.client_name || "No client")} · ${escapeHtml(matter.area || "area")}</div>
         </button>
       `;
     }).join("")
@@ -673,8 +673,8 @@ function renderMatterDocuments(documents) {
   ].join("");
   els.documentsPanel.innerHTML = documents.length
     ? documents.map((document) => {
-      const title = document.title || document.filename || "Documento";
-      const kind = document.kind || document.mime_type || "documento";
+      const title = document.title || document.filename || "Document";
+      const kind = document.kind || document.mime_type || "document";
       const created = document.created_at ? String(document.created_at).slice(0, 10) : "";
       return `
         <div class="rounded-md border border-line bg-white p-3">
@@ -755,8 +755,8 @@ function renderDocumentViewer(document, preview, versions, edits, annotations = 
   if (!els.documentViewerBox) return;
   els.documentViewerBox.classList.remove("hidden");
   els.documentViewerBox.open = true;
-  els.documentPreviewTitle.textContent = document.title || "Documento";
-  els.documentPreviewMeta.textContent = `${document.kind || "documento"} · ${String(document.updated_at || document.created_at || "").slice(0, 19)}`;
+  els.documentPreviewTitle.textContent = document.title || "Document";
+  els.documentPreviewMeta.textContent = `${document.kind || "document"} · ${String(document.updated_at || document.created_at || "").slice(0, 19)}`;
   els.documentDownloadLink.href = `/api/matter-documents/${encodeURIComponent(document.id)}/download`;
   els.documentDocxLink.href = `/api/matter-documents/${encodeURIComponent(document.id)}/download?format=docx`;
   renderNativeDocumentPreview(preview);
@@ -801,7 +801,7 @@ function renderAnnotations(annotations) {
       <div class="rounded-md border border-line px-2 py-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="font-medium">Pagina ${escapeHtml(annotation.page_number)}</span>
-          <button data-annotation-id="${escapeHtml(annotation.id)}" class="delete-annotation text-gray-400 hover:text-red-600" type="button">Elimina</button>
+          <button data-annotation-id="${escapeHtml(annotation.id)}" class="delete-annotation text-gray-400 hover:text-red-600" type="button">Delete</button>
         </div>
         <div class="mt-0.5 text-gray-600">${escapeHtml(annotation.note || "Annotazione")}</div>
       </div>
@@ -1171,7 +1171,7 @@ function artifactFormatLabel(format) {
     pdf: "PDF",
     md: "Markdown",
     txt: "Testo",
-  }[normalized] || "Documento";
+  }[normalized] || "Document";
 }
 
 function artifactDownloadUrl(artifact, format) {
@@ -1555,8 +1555,8 @@ function renderDedicatedDocuments() {
       <button data-page-action="upload-docs" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Upload Documents</button>
       <input id="pageFolderName" class="h-9 min-w-56 rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="New folder">
       <button data-page-action="create-folder" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Create folder</button>
-      <a class="h-9 rounded-md border border-line px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" href="/api/matters/${encodeURIComponent(state.activeMatterId)}/export?format=docx" target="_blank">Esporta DOCX</a>
-      <a class="h-9 rounded-md border border-line px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" href="/api/matters/${encodeURIComponent(state.activeMatterId)}/export?format=zip" target="_blank">Esporta ZIP</a>
+      <a class="h-9 rounded-md border border-line px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" href="/api/matters/${encodeURIComponent(state.activeMatterId)}/export?format=docx" target="_blank">Export DOCX</a>
+      <a class="h-9 rounded-md border border-line px-3 py-2 text-sm text-gray-700 hover:bg-gray-50" href="/api/matters/${encodeURIComponent(state.activeMatterId)}/export?format=zip" target="_blank">Export ZIP</a>
       <span id="pageDocumentStatus" class="text-sm text-gray-500"></span>
     </div>
   `;
@@ -1574,8 +1574,8 @@ function renderDedicatedDocuments() {
 }
 
 function renderPageDocumentCard(document) {
-  const title = document.title || document.filename || "Documento";
-  const kind = document.kind || document.mime_type || "documento";
+  const title = document.title || document.filename || "Document";
+  const kind = document.kind || document.mime_type || "document";
   const created = document.created_at ? String(document.created_at).slice(0, 10) : "";
   return `
     <article class="rounded-md border border-line p-3">
@@ -1600,8 +1600,8 @@ function renderPageDocumentViewer() {
     : "";
   return `
     <div class="mb-3">
-      <div class="truncate text-base font-semibold">${escapeHtml(document.title || "Documento")}</div>
-      <div class="mt-1 text-xs text-gray-500">${escapeHtml(document.kind || "documento")} · ${escapeHtml(String(document.updated_at || document.created_at || "").slice(0, 19))}</div>
+      <div class="truncate text-base font-semibold">${escapeHtml(document.title || "Document")}</div>
+      <div class="mt-1 text-xs text-gray-500">${escapeHtml(document.kind || "document")} · ${escapeHtml(String(document.updated_at || document.created_at || "").slice(0, 19))}</div>
       <div class="mt-3 flex flex-wrap gap-2">
         <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download" target="_blank">Download</a>
         <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download?format=docx" target="_blank">DOCX</a>
@@ -1627,9 +1627,9 @@ function renderDedicatedWorkflows() {
         <textarea id="pageWorkflowThesis" rows="5" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm outline-none focus:border-ink" placeholder="Obiettivo o tesi da verificare">${escapeHtml(state.pageWorkflow.thesis || "")}</textarea>
         <div class="mt-3 flex flex-wrap gap-2">
           <button data-page-action="run-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Esegui</button>
-          <button data-page-action="load-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Carica</button>
+          <button data-page-action="load-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Load</button>
           <button data-page-action="duplicate-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Duplica</button>
-          <button data-page-action="delete-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Elimina</button>
+          <button data-page-action="delete-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Delete</button>
         </div>
         <pre id="pageWorkflowOutput" class="mt-3 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 p-3 text-xs leading-5 text-white">${escapeHtml(state.pageWorkflow.output || state.pageWorkflow.status || "")}</pre>
       `)}
@@ -1638,7 +1638,7 @@ function renderDedicatedWorkflows() {
         <textarea id="pageWorkflowRequirements" rows="12" class="mt-3 w-full resize-y rounded-md border border-line p-3 font-mono text-xs leading-5 outline-none focus:border-ink" placeholder="One requirement per line: Label | fact keywords | doc keywords | required/optional | suggestion">${escapeHtml(state.pageWorkflow.requirements || "")}</textarea>
         <div class="mt-3 flex flex-wrap gap-2">
           <button data-page-action="create-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Crea e usa</button>
-          <button data-page-action="update-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Aggiorna selezionato</button>
+          <button data-page-action="update-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Update selected</button>
         </div>
         <div id="pageWorkflowStatus" class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageWorkflow.status || "")}</div>
       `)}
@@ -1725,7 +1725,7 @@ function renderDedicatedDrafts() {
     <div class="judicex-drafts-split grid gap-4 lg:grid-cols-[minmax(360px,440px)_1fr]">
       <div class="space-y-4">
         ${pageSection("Scrivi all'agente", `
-          <textarea id="pageDraftInstruction" rows="9" class="w-full resize-y rounded-md border border-line p-3 text-base leading-7 outline-none focus:border-ink" placeholder="Esempio: prepara un ricorso per decreto ingiuntivo per Alfa S.r.l. contro Beta S.r.l. per euro 12.000, tribunale di Milano, causale fatture non pagate.">${escapeHtml(state.pageDraft.instruction || "")}</textarea>
+          <textarea id="pageDraftInstruction" rows="9" class="w-full resize-y rounded-md border border-line p-3 text-base leading-7 outline-none focus:border-ink" placeholder="Example: prepare a payment order application for Alfa S.r.l. against Beta S.r.l. for €12,000 in unpaid invoices, Court of Milan.">${escapeHtml(state.pageDraft.instruction || "")}</textarea>
           <div class="mt-3 grid gap-2 md:grid-cols-[1fr_160px]">
             <select id="pageDraftTemplateSelect" class="h-10 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">
               <option value="">Scegli automaticamente</option>
@@ -1743,7 +1743,7 @@ function renderDedicatedDrafts() {
           <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-gray-700">Compilazione manuale</summary>
           <div class="border-t border-line p-4">
             <label class="block text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageDraftParams">Draft Data</label>
-            <textarea id="pageDraftParams" rows="8" class="mt-1 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="attore: Mario Rossi&#10;convenuto: Beta S.r.l.&#10;tribunale: Milano&#10;oggetto: recupero credito">${escapeHtml(state.pageDraft.params || "")}</textarea>
+            <textarea id="pageDraftParams" rows="8" class="mt-1 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="claimant: Mario Rossi&#10;defendant: Beta S.r.l.&#10;court: Milan&#10;subject: debt recovery">${escapeHtml(state.pageDraft.params || "")}</textarea>
             <div class="mt-2 text-xs text-gray-500">Scrivi un dato per riga nel formato nome: valore.</div>
             <div class="mt-3 flex flex-wrap gap-2">
               <button data-page-action="create-draft" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Generate & save</button>
@@ -1792,8 +1792,8 @@ function renderDedicatedTools() {
     <div class="space-y-4">
       <div>
         <select id="pageToolSelect" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">${options}</select>
-        <div class="mt-3 rounded-md border border-line bg-gray-50 p-3 text-xs leading-5 text-gray-600">${escapeHtml(selectedTool?.description || "Seleziona un tool.")}</div>
-        <textarea id="pageToolArgs" rows="8" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="query: cerca nei documenti&#10;limite: 10">${escapeHtml(state.pageTool.args || "")}</textarea>
+        <div class="mt-3 rounded-md border border-line bg-gray-50 p-3 text-xs leading-5 text-gray-600">${escapeHtml(selectedTool?.description || "Select a tool.")}</div>
+        <textarea id="pageToolArgs" rows="8" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="query: search documents&#10;limit: 10">${escapeHtml(state.pageTool.args || "")}</textarea>
         <button data-page-action="run-tool" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Esegui tool</button>
       </div>
       <pre id="pageToolOutput" class="min-h-[360px] overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 p-3 text-xs leading-5 text-white">${escapeHtml(state.pageTool.output || "")}</pre>
@@ -1818,7 +1818,7 @@ function renderDedicatedMemory() {
           </div>
           <div class="flex gap-2">
             <button data-page-action="edit-memory" data-memory-id="${escapeHtml(item.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Modifica</button>
-            <button data-page-action="delete-memory" data-memory-id="${escapeHtml(item.id)}" class="h-8 rounded-md px-3 text-xs text-gray-500 hover:bg-gray-100 hover:text-ink" type="button">Elimina</button>
+            <button data-page-action="delete-memory" data-memory-id="${escapeHtml(item.id)}" class="h-8 rounded-md px-3 text-xs text-gray-500 hover:bg-gray-100 hover:text-ink" type="button">Delete</button>
           </div>
         </div>
         <div class="mt-3 whitespace-pre-wrap text-sm leading-6 text-gray-600">${escapeHtml(item.excerpt || item.content || "")}</div>
@@ -1834,11 +1834,11 @@ function renderDedicatedMemory() {
           ${["preference", "instruction", "lesson", "decision", "note"].map((kind) => `<option value="${kind}" ${state.pageMemory.kind === kind ? "selected" : ""}>${memoryKindLabel(kind)}</option>`).join("")}
         </select>
         <input id="pageMemoryTitle" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Titolo" value="${escapeHtml(state.pageMemory.title || "")}">
-        <textarea id="pageMemoryContent" rows="8" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="Esempio: per recupero crediti B2B usa prima una checklist pratica e poi una strategia.">${escapeHtml(state.pageMemory.content || "")}</textarea>
+        <textarea id="pageMemoryContent" rows="8" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="Example: for business debt recovery, start with a checklist and then outline a strategy.">${escapeHtml(state.pageMemory.content || "")}</textarea>
         <input id="pageMemoryTags" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Tag separati da virgola" value="${escapeHtml(state.pageMemory.tags || "")}">
         <div class="mt-3 flex flex-wrap gap-2">
-          <button data-page-action="save-memory" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">${state.pageMemory.editingId ? "Aggiorna" : "Salva"}</button>
-          ${state.pageMemory.editingId ? `<button data-page-action="clear-memory-form" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Annulla</button>` : ""}
+          <button data-page-action="save-memory" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">${state.pageMemory.editingId ? "Update" : "Save"}</button>
+          ${state.pageMemory.editingId ? `<button data-page-action="clear-memory-form" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Cancel</button>` : ""}
         </div>
         <div class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageMemory.status || "")}</div>
       `)}
@@ -1878,7 +1878,7 @@ function renderDedicatedSources() {
         : partial
           ? `${imported}/${expected} importati (parziale)`
           : `0/${expected} non importato`;
-      const buttonLabel = complete ? "Aggiorna" : (partial ? "Completa import" : "Importa");
+      const buttonLabel = complete ? "Update" : (partial ? "Finish import" : "Import");
       const buttonClass = complete
         ? "h-9 rounded-md border border-line bg-white px-3 text-sm text-gray-700 hover:bg-gray-50"
         : "h-9 rounded-md bg-ink px-3 text-sm font-medium text-white";
@@ -1904,7 +1904,7 @@ function renderDedicatedSources() {
       ${pageSection("Importazione", `
         <div class="grid gap-3 md:grid-cols-[220px_1fr]">
           <input id="pageSourcesAsOfDate" class="h-9 rounded-md border border-line px-3 text-sm outline-none focus:border-ink" value="${escapeHtml(state.pageSources.asOfDate || "")}" placeholder="YYYY-MM-DD">
-          <div class="text-sm leading-6 text-gray-600">La data serve a chiedere a Normattiva il testo vigente. L'importazione richiede connessione internet.</div>
+          <div class="text-sm leading-6 text-gray-600">The date selects the version of the law in force on Normattiva. Importing requires an internet connection.</div>
         </div>
         <div id="pageSourcesStatus" class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageSources.status || "")}</div>
       `)}
@@ -1974,7 +1974,7 @@ function renderSettingsHub() {
     {
       key: "matters",
       title: "Matters",
-      text: "Crea, seleziona e organizza le pratiche in memoria SQLite.",
+      text: "Create, select, and organize matters in the local database.",
       action: "open-view",
       view: "matters",
       badge: `${state.matters.length} salvati`,
@@ -1998,7 +1998,7 @@ function renderSettingsHub() {
     {
       key: "tables",
       title: "Tables",
-      text: "Review modificabile, filtri, ordinamento, viste ed export.",
+      text: "Edit, filter, sort, and export table reviews.",
       action: "open-view",
       view: "tables",
       badge: `${state.tabularReviews.length || 0} viste`,
@@ -2014,7 +2014,7 @@ function renderSettingsHub() {
     {
       key: "tools",
       title: "Tool",
-      text: "Esecuzione diretta dei tool locali di ricerca e memoria.",
+      text: "Run local search and memory tools.",
       action: "open-view",
       view: "tools",
       badge: `${state.tools.length || 0} tool`,
@@ -2038,7 +2038,7 @@ function renderSettingsHub() {
     {
       key: "sources",
       title: "Legal Sources",
-      text: "Importa raccolte ufficiali nel database locale.",
+      text: "Import official source collections into the local database.",
       action: "open-view",
       view: "sources",
       badge: `${state.officialBundles.length || 0} raccolte`,
@@ -2054,7 +2054,7 @@ function renderSettingsHub() {
     {
       key: "security",
       title: "Security",
-      text: "Password locale per proteggere l'accesso alla memoria.",
+      text: "Protect the local workspace with a password.",
       action: "open-view",
       view: "security",
       badge: state.authStatus?.configured ? "Draftsva" : "Da impostare",
@@ -2130,14 +2130,14 @@ function renderDedicatedProviderSettings() {
         <label class="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageSettingsModel">Modello</label>
         <div class="mt-1 flex gap-2">
           <select id="pageSettingsModel" class="h-9 min-w-0 flex-1 rounded-md border border-line px-3 text-sm outline-none focus:border-ink disabled:bg-gray-50 disabled:text-gray-400" ${disabled}>${modelSelectOptions}</select>
-          <button data-page-action="refresh-provider-models" class="h-9 shrink-0 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50 disabled:text-gray-400" type="button" ${provider === "none" ? "disabled" : ""}>Aggiorna</button>
+          <button data-page-action="refresh-provider-models" class="h-9 shrink-0 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50 disabled:text-gray-400" type="button" ${provider === "none" ? "disabled" : ""}>Refresh</button>
         </div>
         <div id="pageModelOptionsStatus" class="mt-2 min-h-4 text-xs text-gray-500">${escapeHtml(modelStatus)}</div>
         <label class="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageSettingsBaseUrl">Base URL</label>
         <input id="pageSettingsBaseUrl" class="mt-1 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink disabled:bg-gray-50 disabled:text-gray-400" value="${escapeHtml(baseUrlValue)}" placeholder="${escapeHtml(selectedProvider.default_base_url || "")}" ${disabled}>
         <div class="mt-4 rounded-md border border-line bg-gray-50 p-3 text-sm text-gray-600">${escapeHtml(keyText)}</div>
         <div class="mt-4 flex flex-wrap gap-2">
-          <button data-page-action="save-settings" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Salva</button>
+          <button data-page-action="save-settings" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Save</button>
           <button data-page-action="test-settings" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Test connessione</button>
         </div>
         <div id="pageSettingsStatus" class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageSettings.status || "")}</div>
@@ -2145,7 +2145,7 @@ function renderDedicatedProviderSettings() {
       ${pageSection("OSS & Security Notes", `
         <div class="space-y-3 text-sm leading-6 text-gray-600">
           <p>Le API key non vengono salvate nella UI. Si configurano nel file <code class="rounded bg-gray-100 px-1 py-0.5 text-xs">.env</code> o come variabili ambiente.</p>
-          <p>Provider supportati: Ollama locale, OpenAI, Claude/Anthropic, endpoint OpenAI compatibile e modalità senza LLM.</p>
+          <p>Supported providers include local Ollama, OpenAI, Anthropic, Groq, and OpenAI-compatible endpoints. You can also work without an LLM.</p>
           <p>No-LLM mode keeps matters, uploads, tables, documents, deterministic workflows, and local tools available; generative responses remain disabled.</p>
         </div>
       `)}
@@ -2166,13 +2166,13 @@ function renderDedicatedMatters() {
           </div>
           <div class="min-w-0">
             <div class="line-clamp-2 text-sm font-semibold leading-5 text-ink">${escapeHtml(matter.title)}</div>
-            <div class="mt-2 truncate text-xs text-gray-500">${escapeHtml(matter.client_name || "Senza cliente")}</div>
+            <div class="mt-2 truncate text-xs text-gray-500">${escapeHtml(matter.client_name || "No client")}</div>
             <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(matter.area || "Area non indicata")}</div>
           </div>
         </button>
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
           <button data-page-action="select-matter" data-matter-id="${escapeHtml(matter.id)}" class="h-8 rounded-md border border-line px-3 text-xs font-medium text-gray-700 hover:bg-gray-50" type="button">Apri</button>
-          <button data-page-action="delete-matter" data-matter-id="${escapeHtml(matter.id)}" class="h-8 rounded-md px-3 text-xs font-medium text-gray-500 hover:bg-gray-100 hover:text-ink" type="button">Elimina</button>
+          <button data-page-action="delete-matter" data-matter-id="${escapeHtml(matter.id)}" class="h-8 rounded-md px-3 text-xs font-medium text-gray-500 hover:bg-gray-100 hover:text-ink" type="button">Delete</button>
         </div>
       </article>
     `).join("")
@@ -2181,7 +2181,7 @@ function renderDedicatedMatters() {
     <div class="space-y-4">
       ${pageSection("New matter", `
         <input id="pageMatterTitle" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Matter title">
-        <input id="pageMatterClient" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Cliente">
+        <input id="pageMatterClient" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Client">
         <input id="pageMatterArea" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Area" value="${escapeHtml(els.areaInput.value || state.defaults.area || "civile")}">
         <textarea id="pageMatterSummary" rows="5" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm outline-none focus:border-ink" placeholder="Sintesi"></textarea>
         <button data-page-action="create-matter" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Create matter</button>
@@ -2391,9 +2391,9 @@ function updateTracePlaceholder(node, trace) {
   const title = node.querySelector("[data-thinking-title]");
   const detail = node.querySelector("[data-thinking-detail]");
   const count = node.querySelector("[data-thinking-count]");
-  if (title) title.textContent = friendlyThinkingTitle(current?.title || "Judicex sta lavorando");
-  if (detail) detail.textContent = friendlyThinkingDetail(current?.detail || "Preparo la risposta.");
-  if (count) count.textContent = trace.length ? `${trace.length} attività` : "";
+  if (title) title.textContent = friendlyThinkingTitle(current?.title || "Judicex is working");
+  if (detail) detail.textContent = friendlyThinkingDetail(current?.detail || "Preparing the answer.");
+  if (count) count.textContent = trace.length ? `${trace.length} actions` : "";
   scrollChatToBottom();
 }
 
@@ -2410,22 +2410,22 @@ function currentThinkingStep(trace) {
 function friendlyThinkingTitle(title) {
   const raw = String(title || "").replace(/^Tool:\s*/i, "").trim();
   const labels = {
-    "Pianifico lavoro": "Capisco cosa serve",
-    "memoria agente": "Controllo la memoria assistente",
+    "Pianifico lavoro": "Understanding the request",
+    "memoria agente": "Checking assistant memory",
     "ricerca legale": "Searching available sources",
-    "composizione risposta": "Preparo la risposta",
+    "composizione risposta": "Preparing the answer",
     "fascicolo": "Reading matter file",
   };
-  return labels[raw] || raw || "Judicex sta lavorando";
+  return labels[raw] || raw || "Judicex is working";
 }
 
 function friendlyThinkingDetail(detail) {
   const text = String(detail || "").trim();
-  if (!text) return "Sto preparando una risposta ordinata.";
+  if (!text) return "Preparing the answer.";
   return text
     .replace("Uso il motore legale con memoria normativa e controllo citazioni.", "Verifying available sources.")
     .replace("Compongo una risposta pratica usando i risultati dei tool disponibili.", "Organizing questions, risks, strategy, and draft.")
-    .replace("Cerco preferenze, decisioni e lezioni operative già salvate.", "Controllo se ci sono preferenze o note utili.");
+    .replace("Cerco preferenze, decisioni e lezioni operative già salvate.", "Checking saved preferences and notes.");
 }
 
 async function streamAnswer(payload, placeholder) {
@@ -2649,7 +2649,7 @@ async function runPageOcr() {
     await openMatterDocument(payload.document.id, {openPanel: false});
   } else if (output) {
     const ocr = payload.ocr || {};
-    output.textContent = ocr.text || ocr.note || ocr.status || "OCR completato senza testo.";
+    output.textContent = ocr.text || ocr.note || ocr.status || "OCR completed without finding text.";
   }
 }
 
@@ -2683,10 +2683,10 @@ async function loadPageWorkflow() {
     state.pageWorkflow.editingId = payload.workflow.id;
     state.pageWorkflow.label = payload.workflow.label || payload.workflow.definition?.label || "";
     state.pageWorkflow.requirements = workflowRequirementsText(payload.workflow);
-    state.pageWorkflow.status = `Workflow caricato: ${payload.workflow.label}`;
+    state.pageWorkflow.status = `Workflow loaded: ${payload.workflow.label}`;
   } catch (error) {
     state.pageWorkflow.editingId = "";
-    state.pageWorkflow.status = "I workflow builtin si possono duplicare o usare, non modificare direttamente.";
+    state.pageWorkflow.status = "Use the built-in workflow or duplicate it to edit a copy.";
   }
   renderDedicatedView("workflows");
 }
@@ -2696,7 +2696,7 @@ async function createPageWorkflow() {
   const requirementsRaw = state.pageWorkflow.requirements || document.getElementById("pageWorkflowRequirements")?.value || "";
   const requirements = parseWorkflowRequirements(requirementsRaw);
   if (!label || !requirements.length) {
-    state.pageWorkflow.status = "Inserisci nome e almeno un requisito.";
+    state.pageWorkflow.status = "Enter a name and at least one requirement.";
     renderDedicatedView("workflows");
     return;
   }
@@ -2754,7 +2754,7 @@ async function duplicatePageWorkflow() {
 async function deletePageWorkflow() {
   const workflowId = document.getElementById("pageWorkflowSelect")?.value || state.pageWorkflow.selectedId;
   if (!workflowId.startsWith("custom:")) {
-    state.pageWorkflow.status = "I workflow builtin non si eliminano.";
+    state.pageWorkflow.status = "Only custom workflows can be deleted.";
     renderDedicatedView("workflows");
     return;
   }
@@ -2762,7 +2762,7 @@ async function deletePageWorkflow() {
   renderWorkflowOptions(payload.workflow_packs || []);
   state.pageWorkflow.selectedId = state.workflowPacks[0]?.id || "";
   state.pageWorkflow.editingId = "";
-  state.pageWorkflow.status = "Workflow eliminato.";
+  state.pageWorkflow.status = "Workflow deleted.";
   renderDedicatedView("workflows");
 }
 
@@ -2804,7 +2804,7 @@ async function savePageReviewView() {
       columns: state.activeReview.columns || [],
     }),
   });
-  state.pageReview.status = `Vista salvata: ${payload.view?.name || state.pageReview.viewName}`;
+  state.pageReview.status = `View saved: ${payload.view?.name || state.pageReview.viewName}`;
   renderDedicatedView("tables");
 }
 
@@ -2814,7 +2814,7 @@ async function assistantPageDraft() {
   state.pageDraft.selectedId = document.getElementById("pageDraftTemplateSelect")?.value || "";
   state.pageDraft.asOfDate = document.getElementById("pageDraftAsOfDate")?.value.trim() || state.pageDraft.asOfDate;
   if (!state.pageDraft.instruction) {
-    state.pageDraft.status = "Scrivi prima cosa deve preparare Judicex.";
+    state.pageDraft.status = "Describe what Judicex should draft.";
     renderDedicatedView("drafts");
     return;
   }
@@ -2951,7 +2951,7 @@ async function savePageDraftTemplate() {
   const body = document.getElementById("pageDraftTemplateBody")?.value.trim() || state.pageDraft.body || "";
   const paramList = document.getElementById("pageDraftTemplateParams")?.value || state.pageDraft.paramList || "";
   if (!title || !body) {
-    state.pageDraft.status = "Inserisci titolo e corpo del template.";
+    state.pageDraft.status = "Enter a template title and body.";
     renderDedicatedView("drafts");
     return;
   }
@@ -2965,7 +2965,7 @@ async function savePageDraftTemplate() {
     els.draftTemplateSelect.value = payload.template.id;
   }
   state.pageDraft.selectedId = payload.template.id;
-  state.pageDraft.status = `Template salvato: ${payload.template.title}`;
+  state.pageDraft.status = `Template saved: ${payload.template.title}`;
   renderDedicatedView("drafts");
 }
 
@@ -3143,7 +3143,7 @@ async function savePageMemory() {
     source: "web",
   };
   if (!payload.title || !payload.content) {
-    state.pageMemory.status = "Inserisci titolo e contenuto.";
+    state.pageMemory.status = "Enter a title and content.";
     renderDedicatedView("memory");
     return;
   }
@@ -3153,7 +3153,7 @@ async function savePageMemory() {
     body: JSON.stringify(payload),
   });
   state.agentMemories = response.memories || [];
-  state.pageMemory = {query: state.pageMemory.query, kind: payload.kind, title: "", content: "", tags: "", status: editingId ? "Memoria aggiornata." : "Memoria salvata.", editingId: ""};
+  state.pageMemory = {query: state.pageMemory.query, kind: payload.kind, title: "", content: "", tags: "", status: editingId ? "Memory updated." : "Memory saved.", editingId: ""};
   renderDedicatedView("memory");
 }
 
@@ -3166,7 +3166,7 @@ function editPageMemory(memoryId) {
     title: item.title || "",
     content: item.content || item.excerpt || "",
     tags: (item.tags || []).join(", "),
-    status: "Modifica la memoria e salva.",
+    status: "Edit the memory entry and save.",
     editingId: item.id,
   };
   renderDedicatedView("memory");
@@ -3179,7 +3179,7 @@ async function deletePageMemory(memoryId) {
   const response = await api(`/api/agent-memory/${encodeURIComponent(memoryId)}`, {method: "DELETE"});
   state.agentMemories = response.memories || [];
   if (state.pageMemory.editingId === memoryId) clearPageMemoryForm();
-  state.pageMemory.status = "Memoria eliminata.";
+  state.pageMemory.status = "Memory deleted.";
   renderDedicatedView("memory");
 }
 
@@ -3191,7 +3191,7 @@ function clearPageMemoryForm() {
 async function importSourceBundle(bundleName) {
   if (!bundleName) return;
   state.pageSources.asOfDate = document.getElementById("pageSourcesAsOfDate")?.value.trim() || state.pageSources.asOfDate;
-  state.pageSources.status = `Scarico da Normattiva il bundle ${bundleName}...`;
+  state.pageSources.status = `Downloading from Normattiva: ${bundleName}...`;
   renderDedicatedView("sources");
   try {
     const payload = await api(`/api/official-bundles/${encodeURIComponent(bundleName)}/sync`, {
@@ -3208,12 +3208,12 @@ async function importSourceBundle(bundleName) {
     const expected = Number(bundle?.documents || ingested.length || 0);
     const imported = Number(bundle?.imported || ingested.length || 0);
     if (skipped.length) {
-      state.pageSources.status = `Importazione completata con avvisi: ${imported}/${expected} articoli. ${skipped.length} non recuperati da Normattiva.`;
+      state.pageSources.status = `Import completed with warnings: ${imported}/${expected} articles. ${skipped.length} could not be retrieved from Normattiva.`;
     } else {
-      state.pageSources.status = `Importazione completata: ${imported}/${expected} articoli aggiornati alla data ${state.pageSources.asOfDate || "odierna"}.`;
+      state.pageSources.status = `Import completed: ${imported}/${expected} articles in force on ${state.pageSources.asOfDate || "today’s date"}.`;
     }
   } catch (error) {
-    state.pageSources.status = `Importazione fallita: ${error.message}`;
+    state.pageSources.status = `Import failed: ${error.message}`;
   }
   renderDedicatedView("sources");
 }
@@ -3244,18 +3244,18 @@ async function restoreBackup() {
   const input = document.getElementById("pageRestoreFile");
   const file = input?.files?.[0];
   if (!file) {
-    state.pageBackup.status = "Seleziona un file ZIP di backup.";
+    state.pageBackup.status = "Select a ZIP backup file.";
     renderDedicatedView("backup");
     return;
   }
   if (!window.confirm("Ripristinare questo backup? Il database corrente verra copiato come pre_restore e poi sostituito.")) return;
-  state.pageBackup.status = "Ripristino in corso...";
+  state.pageBackup.status = "Restoring backup…";
   renderDedicatedView("backup");
   const form = new FormData();
   form.append("file", file);
   try {
     await api("/api/restore", {method: "POST", body: form});
-    state.pageBackup.status = "Backup ripristinato. Ricarico Judicex...";
+    state.pageBackup.status = "Backup restored. Reloading Judicex…";
     window.setTimeout(() => window.location.reload(), 800);
   } catch (error) {
     state.pageBackup.status = error.message;
@@ -3502,7 +3502,7 @@ if (els.createWorkflowButton) {
     const label = els.workflowLabelInput.value.trim();
     const requirements = parseWorkflowRequirements(els.workflowRequirementsInput.value);
     if (!label || !requirements.length) {
-      els.workflowCreateStatus.textContent = "Inserisci nome e almeno un requisito.";
+      els.workflowCreateStatus.textContent = "Enter a name and at least one requirement.";
       return;
     }
     els.workflowCreateStatus.textContent = "Creo workflow...";
@@ -3531,10 +3531,10 @@ if (els.editWorkflowButton) {
       const payload = await api(`/api/workflows/${encodeURIComponent(workflowId)}`);
       state.editingWorkflowId = payload.workflow.id;
       fillWorkflowBuilder(payload.workflow, payload.versions || []);
-      els.workflowCreateStatus.textContent = `Workflow caricato: ${payload.workflow.label}`;
+      els.workflowCreateStatus.textContent = `Workflow loaded: ${payload.workflow.label}`;
     } catch (error) {
       state.editingWorkflowId = "";
-      els.workflowCreateStatus.textContent = "I workflow builtin si possono duplicare o usare, non modificare direttamente.";
+      els.workflowCreateStatus.textContent = "Use the built-in workflow or duplicate it to edit a copy.";
     }
   });
 }
@@ -3588,13 +3588,13 @@ if (els.deleteWorkflowButton) {
   els.deleteWorkflowButton.addEventListener("click", async () => {
     const workflowId = els.workflowPackSelect.value;
     if (!workflowId.startsWith("custom:")) {
-      els.workflowCreateStatus.textContent = "I workflow builtin non si eliminano.";
+      els.workflowCreateStatus.textContent = "Only custom workflows can be deleted.";
       return;
     }
     const payload = await api(`/api/workflows/${encodeURIComponent(workflowId)}`, {method: "DELETE"});
     renderWorkflowOptions(payload.workflow_packs || []);
     state.editingWorkflowId = "";
-    els.workflowCreateStatus.textContent = "Workflow eliminato.";
+    els.workflowCreateStatus.textContent = "Workflow deleted.";
   });
 }
 
@@ -3693,7 +3693,7 @@ if (els.saveDraftTemplateButton) {
     const title = els.draftTemplateTitleInput.value.trim();
     const body = els.draftTemplateBodyInput.value.trim();
     if (!title || !body) {
-      els.draftStatus.textContent = "Inserisci titolo e corpo del template.";
+      els.draftStatus.textContent = "Enter a template title and body.";
       return;
     }
     const payload = await api("/api/draft-templates", {
@@ -3708,7 +3708,7 @@ if (els.saveDraftTemplateButton) {
     state.draftTemplates = payload.templates || [];
     els.draftTemplateSelect.innerHTML = state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · creato" : ""}</option>`).join("");
     els.draftTemplateSelect.value = payload.template.id;
-    els.draftStatus.textContent = `Template salvato: ${payload.template.title}`;
+    els.draftStatus.textContent = `Template saved: ${payload.template.title}`;
   });
 }
 
@@ -3798,7 +3798,7 @@ if (els.ocrDocumentButton) {
       body: JSON.stringify({apply: true}),
     });
     const ocr = payload.ocr || {};
-    els.documentPreviewContent.textContent = ocr.text || ocr.note || ocr.status || "OCR completato senza testo.";
+    els.documentPreviewContent.textContent = ocr.text || ocr.note || ocr.status || "OCR completed without finding text.";
     if (payload.document) {
       await refreshMatterContext();
       await openMatterDocument(payload.document.id);
@@ -3890,7 +3890,7 @@ function appendThinkingPlaceholder() {
     <div class="w-full max-w-2xl rounded-lg border border-line bg-white px-4 py-3 shadow-sm">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="text-sm font-medium text-ink">Judicex sta lavorando</div>
+          <div class="text-sm font-medium text-ink">Judicex is working</div>
           <div data-thinking-title class="mt-1 text-xs font-medium text-gray-600">Capisco cosa serve</div>
           <div data-thinking-detail class="mt-0.5 text-xs leading-5 text-gray-500">Leggo la richiesta e preparo i passaggi utili.</div>
         </div>
@@ -4006,7 +4006,7 @@ async function uploadFiles(files, options = {}) {
   await ensureActiveMatter();
   const body = new FormData();
   Array.from(files).forEach((file) => body.append("files", file));
-  els.uploadStatus.textContent = `${files.length} file in caricamento...`;
+  els.uploadStatus.textContent = `${files.length} files uploading…`;
   try {
     const payload = await api(`/api/matters/${encodeURIComponent(state.activeMatterId)}/documents`, {
       method: "POST",
@@ -4018,7 +4018,7 @@ async function uploadFiles(files, options = {}) {
       .filter((item) => item.status === "error")
       .map((item) => `${item.filename}: ${item.error}`)
       .join(" | ");
-    els.uploadStatus.textContent = errors ? `${ok} caricati, ${failed} errori - ${errors}` : `${ok} file caricati`;
+    els.uploadStatus.textContent = errors ? `${ok} uploaded, ${failed} errors · ${errors}` : `${ok} files uploaded`;
     await refreshMatterContext();
     renderAudit(payload);
     if (options.openPanel !== false) {

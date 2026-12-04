@@ -23,6 +23,7 @@ from flask import Flask, Response, jsonify, render_template, request, send_file,
 
 from .agent_runtime import JudicexAgentRuntime
 from .drafter import DraftingError, draft_atto, list_templates, load_template
+from .intake import register_intake
 from .llm_provider import (
     list_provider_models,
     load_dotenv,
@@ -64,8 +65,14 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def store() -> LegalMemoryStore:
         return LegalMemoryStore(app.config["JUDICEX_DB_PATH"])
 
+    intake_enabled = os.getenv("JUDICEX_INTAKE_DEMO") == "1"
+    if intake_enabled:
+        register_intake(app, store)
+
     @app.before_request
     def require_local_auth():
+        if intake_enabled and (request.path == "/intake/client" or request.path.startswith("/api/intake/client/")):
+            return None
         if _is_auth_open_path(request.path):
             return None
         auth = _local_auth_state(app, store)
@@ -74,7 +81,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         if session.get("judicex_authenticated") is True:
             return None
         if request.path.startswith("/api/"):
-            return jsonify({"error": "Password locale richiesta.", "auth_required": True}), 401
+            return jsonify({"error": "Local password required.", "auth_required": True}), 401
         return Response(_login_page(), mimetype="text/html")
 
     @app.get("/")
@@ -100,6 +107,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             default_model=app.config["JUDICEX_DEFAULT_MODEL"],
             default_area=app.config["JUDICEX_DEFAULT_AREA"],
             ollama_host=app.config["JUDICEX_OLLAMA_HOST"],
+            intake_enabled=intake_enabled,
         )
 
     @app.get("/api/state")
@@ -149,7 +157,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             session["judicex_authenticated"] = True
             return jsonify({"status": "ok", "configured": False})
         if not _verify_local_password(password, auth):
-            return _error("Password non corretta.", status=401)
+            return _error("Incorrect password.", status=401)
         session["judicex_authenticated"] = True
         return jsonify({"status": "ok", "configured": True})
 
@@ -162,11 +170,11 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_auth_setup():
         auth = _local_auth_state(app, store)
         if auth["configured"] and session.get("judicex_authenticated") is not True:
-            return _error("Autenticazione richiesta.", status=401)
+            return _error("Authentication required.", status=401)
         payload = _json_payload()
         password = str(payload.get("password", ""))
         if len(password) < 8:
-            return _error("Usa una password di almeno 8 caratteri.", status=400)
+            return _error("Use a password of at least 8 characters.", status=400)
         with store() as memory:
             memory.set_app_setting("local_auth", {"password_hash": _hash_password(password), "enabled": True})
         session["judicex_authenticated"] = True
@@ -184,7 +192,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         matter_id = str(payload.get("matter_id", "")).strip()
         with store() as memory:
             if matter_id and memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             session = memory.create_chat_session(
                 title=str(payload.get("title", "")).strip(),
                 matter_id=matter_id,
@@ -197,7 +205,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             session = memory.get_chat_session(session_id, full=True)
             if session is None:
-                return _error(f"Chat non trovata: {session_id}", status=404)
+                return _error(f"Chat not found: {session_id}", status=404)
             return jsonify({"session": session})
 
     @app.patch("/api/chat-sessions/<path:session_id>")
@@ -206,7 +214,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             matter_id = str(payload["matter_id"]).strip() if "matter_id" in payload else None
             if matter_id and memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             session = memory.update_chat_session(
                 session_id,
                 title=str(payload["title"]).strip() if "title" in payload else None,
@@ -215,14 +223,14 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
             )
             if session is None:
-                return _error(f"Chat non trovata: {session_id}", status=404)
+                return _error(f"Chat not found: {session_id}", status=404)
             return jsonify({"session": session, "sessions": memory.list_chat_sessions(top_k=100)})
 
     @app.delete("/api/chat-sessions/<path:session_id>")
     def api_delete_chat_session(session_id: str):
         with store() as memory:
             if not memory.delete_chat_session(session_id):
-                return _error(f"Chat non trovata: {session_id}", status=404)
+                return _error(f"Chat not found: {session_id}", status=404)
             return jsonify({"status": "deleted", "sessions": memory.list_chat_sessions(top_k=100)})
 
     @app.post("/api/chat-sessions/<path:session_id>/messages")
@@ -231,7 +239,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         role = str(payload.get("role", "")).strip()
         content = str(payload.get("content", "")).strip()
         if not content:
-            return _error("Messaggio vuoto.", status=400)
+            return _error("Enter a message.", status=400)
         with store() as memory:
             try:
                 message = memory.add_chat_message(
@@ -332,7 +340,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                             "id": document["id"],
                             "document_id": document["id"],
                             "matter_id": document["matter_id"],
-                            "title": document.get("title") or "Documento",
+                            "title": document.get("title") or "Document",
                             "subtitle": " · ".join(part for part in [document.get("kind", ""), matter_title(document["matter_id"])] if part),
                             "excerpt": excerpt(document.get("excerpt", "")),
                             "updated_at": document.get("updated_at", ""),
@@ -398,7 +406,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         title = str(payload.get("title", "")).strip()
         content = str(payload.get("content", "")).strip()
         if not title or not content:
-            return _error("Titolo e contenuto memoria sono obbligatori.", status=400)
+            return _error("A title and content are required.", status=400)
         tags = payload.get("tags") if isinstance(payload.get("tags"), list) else []
         with store() as memory:
             try:
@@ -421,7 +429,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_delete_agent_memory(memory_id: str):
         with store() as memory:
             if not memory.delete_agent_memory(memory_id):
-                return _error(f"Memoria non trovata: {memory_id}", status=404)
+                return _error(f"Memory entry not found: {memory_id}", status=404)
             return jsonify({"status": "deleted", "memories": memory.list_agent_memories(top_k=50)})
 
     @app.patch("/api/agent-memory/<path:memory_id>")
@@ -430,7 +438,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             current = memory.get_agent_memory(memory_id, full=True)
             if current is None:
-                return _error(f"Memoria non trovata: {memory_id}", status=404)
+                return _error(f"Memory entry not found: {memory_id}", status=404)
             tags = payload.get("tags") if isinstance(payload.get("tags"), list) else current.get("tags", [])
             try:
                 item = memory.add_agent_memory(
@@ -494,7 +502,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_restore():
         upload = request.files.get("file")
         if upload is None:
-            return _error("Carica un file backup .zip.", status=400)
+            return _error("Upload a .zip backup file.", status=400)
         try:
             result = _restore_backup(Path(app.config["JUDICEX_DB_PATH"]), upload)
         except Exception as exc:
@@ -507,7 +515,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         password = str(payload.get("password", ""))
         if len(password) < 8:
-            return _error("Usa una password di almeno 8 caratteri.", status=400)
+            return _error("Use a password of at least 8 characters.", status=400)
         with store() as memory:
             memory.set_app_setting("local_auth", {"password_hash": _hash_password(password), "enabled": True})
         session["judicex_authenticated"] = True
@@ -572,7 +580,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         title = str(payload.get("title", "")).strip()
         if not title:
-            return _error("Il titolo del fascicolo è obbligatorio.", status=400)
+            return _error("Enter a matter title.", status=400)
         with store() as memory:
             matter = memory.create_matter(
                 title,
@@ -588,7 +596,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             matter = memory.get_matter(matter_id)
             if matter is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             return jsonify({"matter": matter, "context": memory.build_matter_context(matter_id)})
 
     @app.patch("/api/matters/<path:matter_id>")
@@ -597,7 +605,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             matter = memory.get_matter(matter_id)
             if matter is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             updated = memory.create_matter(
                 title=str(payload.get("title", matter["title"])).strip() or matter["title"],
                 client_name=str(payload.get("client_name", matter["client_name"])).strip(),
@@ -613,10 +621,10 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_delete_matter(matter_id: str):
         with store() as memory:
             if memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             deleted = memory.delete_matter(matter_id)
             if not deleted:
-                return _error(f"Fascicolo non eliminato: {matter_id}", status=400)
+                return _error(f"Could not delete matter: {matter_id}", status=400)
             return jsonify({"status": "deleted", "matters": memory.list_matters(top_k=100)})
 
     @app.get("/api/matters/<path:matter_id>/documents")
@@ -624,7 +632,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         query = str(request.args.get("query", ""))
         with store() as memory:
             if memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             documents = memory.search_matter_documents(query, matter_id=matter_id, top_k=int(request.args.get("top_k", 50)))
             return jsonify({"documents": documents})
 
@@ -634,7 +642,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             matter = memory.get_matter(matter_id)
             if matter is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             refs = memory.search_matter_documents("", matter_id=matter_id, top_k=100)
             documents = [
                 doc
@@ -649,13 +657,13 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_upload_matter_documents(matter_id: str):
         files = request.files.getlist("files")
         if not files:
-            return _error("Nessun file ricevuto.", status=400)
+            return _error("No files received.", status=400)
         results: list[dict[str, Any]] = []
         with store() as memory:
             if memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             for upload in files:
-                filename = Path(upload.filename or "documento.txt").name
+                filename = Path(upload.filename or "document.txt").name
                 suffix = Path(filename).suffix.lower()
                 with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
                     temp_path = Path(tmp.name)
@@ -688,7 +696,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_list_matter_folders(matter_id: str):
         with store() as memory:
             if memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             return jsonify({"folders": memory.list_matter_folders(matter_id)})
 
     @app.post("/api/matters/<path:matter_id>/folders")
@@ -718,7 +726,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
             )
             if folder is None:
-                return _error(f"Cartella non trovata: {folder_id}", status=404)
+                return _error(f"Folder not found: {folder_id}", status=404)
             return jsonify({"folder": folder})
 
     @app.get("/api/matter-documents/<path:document_id>")
@@ -726,7 +734,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.get_matter_document(document_id, full=True)
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify(
                 {
                     "document": document,
@@ -742,7 +750,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.get_matter_document(document_id, full=True)
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             source_path = _safe_stored_path(document, Path(app.config["JUDICEX_DB_PATH"]).resolve().parent)
             if source_path is None:
                 return _text_download_response(document["title"], document.get("content", ""), as_attachment=False)
@@ -753,7 +761,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.get_matter_document(document_id, full=True)
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             source_path = _safe_stored_path(document, Path(app.config["JUDICEX_DB_PATH"]).resolve().parent)
             preview = _document_preview_payload(document, source_path)
             return jsonify(
@@ -773,7 +781,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.get_matter_document(document_id, full=True)
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             source_path = _safe_stored_path(document, Path(app.config["JUDICEX_DB_PATH"]).resolve().parent)
             ocr = _extract_ocr_text(
                 document,
@@ -806,7 +814,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 reason=str(payload.get("reason", "manual_update")),
             )
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             if "error" in document:
                 return _error(document["error"], status=400)
             return jsonify({"document": document, "versions": memory.list_matter_document_versions(document_id)})
@@ -817,7 +825,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.assign_matter_document_folder(document_id, str(payload.get("folder_id", "")).strip())
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             if "error" in document:
                 return _error(document["error"], status=400)
             return jsonify({"document": document})
@@ -826,7 +834,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_list_matter_document_versions(document_id: str):
         with store() as memory:
             if memory.get_matter_document(document_id, full=False) is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify({"versions": memory.list_matter_document_versions(document_id, full=bool(request.args.get("full")))})
 
     @app.post("/api/matter-documents/<path:document_id>/versions/<path:version_id>/restore")
@@ -834,7 +842,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.restore_matter_document_version(document_id, version_id)
             if document is None:
-                return _error(f"Versione non trovata: {version_id}", status=404)
+                return _error(f"Version not found: {version_id}", status=404)
             return jsonify({"document": document, "versions": memory.list_matter_document_versions(document_id)})
 
     @app.get("/api/matter-documents/<path:document_id>/versions/<path:version_id>/compare")
@@ -843,7 +851,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             comparison = memory.compare_matter_document_versions(document_id, version_id, other)
             if comparison is None:
-                return _error(f"Versione non trovata: {version_id}", status=404)
+                return _error(f"Version not found: {version_id}", status=404)
             return jsonify({"comparison": comparison})
 
     @app.get("/api/matter-documents/<path:document_id>/download")
@@ -852,7 +860,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             document = memory.get_matter_document(document_id, full=True)
             if document is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             if file_format == "docx":
                 return _docx_response(document["title"], document.get("content", ""))
             source_path = _safe_stored_path(document, Path(app.config["JUDICEX_DB_PATH"]).resolve().parent)
@@ -864,10 +872,10 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     @app.post("/api/artifacts")
     def api_create_artifact():
         payload = _json_payload()
-        title = str(payload.get("title", "")).strip() or "Documento Judicex"
+        title = str(payload.get("title", "")).strip() or "Judicex document"
         content = str(payload.get("content", "")).strip()
         if not content:
-            return _error("Non c'e contenuto da trasformare in documento.", status=400)
+            return _error("Enter content to generate a document.", status=400)
         artifact_format = _normalize_artifact_format(payload.get("format"))
         session_id = str(payload.get("session_id", "")).strip()
         matter_id = str(payload.get("matter_id", "")).strip()
@@ -903,7 +911,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             artifact = memory.get_generated_artifact(artifact_id, full=True)
             if artifact is None:
-                return _error(f"Documento generato non trovato: {artifact_id}", status=404)
+                return _error(f"Generated document not found: {artifact_id}", status=404)
             return jsonify({"artifact": artifact})
 
     @app.get("/api/artifacts/<path:artifact_id>/download")
@@ -912,9 +920,9 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             artifact = memory.get_generated_artifact(artifact_id, full=True)
             if artifact is None:
-                return _error(f"Documento generato non trovato: {artifact_id}", status=404)
+                return _error(f"Generated document not found: {artifact_id}", status=404)
             file_format = requested_format or _normalize_artifact_format(artifact.get("format")) or "docx"
-            title = str(artifact.get("title") or "Documento Judicex")
+            title = str(artifact.get("title") or "Judicex document")
             content = str(artifact.get("content") or "")
             if file_format == "docx":
                 return _docx_response(title, content)
@@ -928,14 +936,14 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_list_document_edits(document_id: str):
         with store() as memory:
             if memory.get_matter_document(document_id, full=False) is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify({"edits": memory.list_document_edits(document_id)})
 
     @app.get("/api/matter-documents/<path:document_id>/annotations")
     def api_list_document_annotations(document_id: str):
         with store() as memory:
             if memory.get_matter_document(document_id, full=False) is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify({"annotations": memory.list_document_annotations(document_id)})
 
     @app.post("/api/matter-documents/<path:document_id>/annotations")
@@ -954,7 +962,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
             )
             if annotation is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify({"annotation": annotation, "annotations": memory.list_document_annotations(document_id)})
 
     @app.patch("/api/document-annotations/<path:annotation_id>")
@@ -963,7 +971,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             annotation = memory.update_document_annotation(annotation_id, **payload)
             if annotation is None:
-                return _error(f"Annotazione non trovata: {annotation_id}", status=404)
+                return _error(f"Annotation not found: {annotation_id}", status=404)
             return jsonify({"annotation": annotation})
 
     @app.delete("/api/document-annotations/<path:annotation_id>")
@@ -971,14 +979,14 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             deleted = memory.delete_document_annotation(annotation_id)
             if not deleted:
-                return _error(f"Annotazione non trovata: {annotation_id}", status=404)
+                return _error(f"Annotation not found: {annotation_id}", status=404)
             return jsonify({"deleted": True})
 
     @app.get("/api/matter-documents/<path:document_id>/comments")
     def api_list_document_comments(document_id: str):
         with store() as memory:
             if memory.get_matter_document(document_id, full=False) is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify({"comments": memory.list_document_comments(document_id)})
 
     @app.post("/api/matter-documents/<path:document_id>/comments")
@@ -993,7 +1001,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
             )
             if comment is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             if "error" in comment:
                 return _error(comment["error"], status=400)
             return jsonify({"comment": comment, "comments": memory.list_document_comments(document_id)})
@@ -1008,7 +1016,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 status=str(payload["status"]) if "status" in payload else None,
             )
             if comment is None:
-                return _error(f"Commento non trovato: {comment_id}", status=404)
+                return _error(f"Comment not found: {comment_id}", status=404)
             return jsonify({"comment": comment})
 
     @app.post("/api/matter-documents/<path:document_id>/edits")
@@ -1016,7 +1024,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         revised_content = str(payload.get("revised_content", payload.get("content", "")))
         if not revised_content.strip():
-            return _error("Inserisci il testo revisionato.", status=400)
+            return _error("Enter the revised text.", status=400)
         with store() as memory:
             edit = memory.create_document_edit(
                 document_id,
@@ -1025,7 +1033,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
             )
             if edit is None:
-                return _error(f"Documento non trovato: {document_id}", status=404)
+                return _error(f"Document not found: {document_id}", status=404)
             return jsonify({"edit": edit, "edits": memory.list_document_edits(document_id)})
 
     @app.get("/api/document-edits/<path:edit_id>")
@@ -1033,7 +1041,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             edit = memory.get_document_edit(edit_id, full=True)
             if edit is None:
-                return _error(f"Revisione non trovata: {edit_id}", status=404)
+                return _error(f"Revision not found: {edit_id}", status=404)
             return jsonify({"edit": edit})
 
     @app.post("/api/document-edits/<path:edit_id>/apply")
@@ -1041,7 +1049,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             result = memory.apply_document_edit(edit_id)
             if result is None:
-                return _error(f"Revisione non trovata: {edit_id}", status=404)
+                return _error(f"Revision not found: {edit_id}", status=404)
             return jsonify(result)
 
     @app.get("/api/matters/<path:matter_id>/context")
@@ -1063,7 +1071,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         requirements = payload.get("requirements")
         if not isinstance(requirements, list):
-            return _error("Aggiungi almeno un requisito al workflow.", status=400)
+            return _error("Add at least one workflow requirement.", status=400)
         with store() as memory:
             workflow = memory.create_custom_workflow_pack(
                 label=str(payload.get("label", "")).strip(),
@@ -1082,7 +1090,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             workflow = memory.get_custom_workflow_pack(workflow_id)
             if workflow is None:
-                return _error(f"Workflow personalizzato non trovato: {workflow_id}", status=404)
+                return _error(f"Custom workflow not found: {workflow_id}", status=404)
             return jsonify({"workflow": workflow, "versions": memory.list_custom_workflow_versions(workflow_id)})
 
     @app.patch("/api/workflows/<path:workflow_id>")
@@ -1090,7 +1098,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         requirements = payload.get("requirements") if "requirements" in payload else None
         if requirements is not None and not isinstance(requirements, list):
-            return _error("I requisiti devono essere una lista.", status=400)
+            return _error("Requirements must be a list.", status=400)
         with store() as memory:
             workflow = memory.update_custom_workflow_pack(
                 workflow_id,
@@ -1102,7 +1110,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 reason=str(payload.get("reason", "manual_update")),
             )
             if workflow is None:
-                return _error(f"Workflow personalizzato non trovato: {workflow_id}", status=404)
+                return _error(f"Custom workflow not found: {workflow_id}", status=404)
             if "error" in workflow:
                 return _error(workflow["error"], status=400)
             return jsonify({"workflow": workflow, "versions": memory.list_custom_workflow_versions(workflow_id), "workflow_packs": memory.list_workflow_packs()})
@@ -1113,7 +1121,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             workflow = memory.duplicate_custom_workflow_pack(workflow_id, label=str(payload.get("label", "")).strip())
             if workflow is None:
-                return _error(f"Workflow personalizzato non trovato: {workflow_id}", status=404)
+                return _error(f"Custom workflow not found: {workflow_id}", status=404)
             if "error" in workflow:
                 return _error(workflow["error"], status=400)
             return jsonify({"workflow": workflow, "workflow_packs": memory.list_workflow_packs()})
@@ -1123,16 +1131,16 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             deleted = memory.delete_custom_workflow_pack(workflow_id)
             if not deleted:
-                return _error(f"Workflow personalizzato non trovato: {workflow_id}", status=404)
+                return _error(f"Custom workflow not found: {workflow_id}", status=404)
             return jsonify({"deleted": True, "workflow_packs": memory.list_workflow_packs()})
 
     @app.post("/api/workflows/run")
     def api_run_workflow():
         payload = _json_payload()
         matter_id = str(payload.get("matter_id", "")).strip()
-        thesis = str(payload.get("thesis", "")).strip() or "analisi generale del fascicolo"
+        thesis = str(payload.get("thesis", "")).strip() or "general matter review"
         if not matter_id:
-            return _error("Seleziona un fascicolo.", status=400)
+            return _error("Select a matter.", status=400)
         with store() as memory:
             result = memory.analyze_matter(
                 matter_id,
@@ -1145,7 +1153,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_list_tabular_reviews(matter_id: str):
         with store() as memory:
             if memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             return jsonify({"reviews": memory.list_tabular_reviews(matter_id)})
 
     @app.get("/api/matters/<path:matter_id>/visualizations")
@@ -1174,7 +1182,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             review = memory.get_tabular_review(review_id, full=True)
             if review is None:
-                return _error(f"Revisione tabellare non trovata: {review_id}", status=404)
+                return _error(f"Table review not found: {review_id}", status=404)
             return jsonify({"review": review, "views": memory.list_tabular_review_views(review_id)})
 
     @app.patch("/api/tabular-reviews/<path:review_id>")
@@ -1188,7 +1196,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 rows=payload.get("rows") if isinstance(payload.get("rows"), list) else None,
             )
             if review is None:
-                return _error(f"Revisione tabellare non trovata: {review_id}", status=404)
+                return _error(f"Table review not found: {review_id}", status=404)
             return jsonify({"review": review, "views": memory.list_tabular_review_views(review_id)})
 
     @app.patch("/api/tabular-reviews/<path:review_id>/cell")
@@ -1202,7 +1210,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 payload.get("value", ""),
             )
             if review is None:
-                return _error(f"Revisione tabellare non trovata: {review_id}", status=404)
+                return _error(f"Table review not found: {review_id}", status=404)
             if "error" in review:
                 return _error(review["error"], status=400)
             return jsonify({"review": review})
@@ -1220,7 +1228,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 columns=payload.get("columns") if isinstance(payload.get("columns"), list) else None,
             )
             if view is None:
-                return _error(f"Revisione tabellare non trovata: {review_id}", status=404)
+                return _error(f"Table review not found: {review_id}", status=404)
             return jsonify({"view": view, "views": memory.list_tabular_review_views(review_id)})
 
     @app.get("/api/tabular-reviews/<path:review_id>/export")
@@ -1229,7 +1237,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             review = memory.get_tabular_review(review_id, full=True)
             if review is None:
-                return _error(f"Revisione tabellare non trovata: {review_id}", status=404)
+                return _error(f"Table review not found: {review_id}", status=404)
         if fmt == "docx":
             return _review_docx_response(review)
         if fmt == "xlsx":
@@ -1249,7 +1257,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         body = str(payload.get("body", ""))
         title = str(payload.get("title", "")).strip()
         if not title or not body.strip():
-            return _error("Titolo e corpo template sono obbligatori.", status=400)
+            return _error("Enter the template title and body.", status=400)
         required_params = _string_list(payload.get("required_params", []))
         with store() as memory:
             template = memory.save_custom_draft_template(
@@ -1267,7 +1275,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             template = memory.get_custom_draft_template(template_id)
             if template is not None:
                 return jsonify({"template": template})
-        return _error(f"Template personalizzato non trovato: {template_id}", status=404)
+        return _error(f"Custom template not found: {template_id}", status=404)
 
     @app.post("/api/draft-templates/<path:template_id>/preview")
     def api_preview_draft_template(template_id: str):
@@ -1276,7 +1284,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         with store() as memory:
             template = memory.get_custom_draft_template(template_id)
             if template is None:
-                return _error(f"Template personalizzato non trovato: {template_id}", status=404)
+                return _error(f"Custom template not found: {template_id}", status=404)
             try:
                 rendered = _render_custom_template(template, {str(k): str(v) for k, v in params.items()})
             except DraftingError as exc:
@@ -1290,11 +1298,11 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         template_name = str(payload.get("template_name", "")).strip()
         as_of_date = str(payload.get("as_of_date", "")).strip() or datetime.now(timezone.utc).date().isoformat()
         if not instruction:
-            return _error("Scrivi cosa deve preparare Judicex.", status=400)
+            return _error("Describe what Judicex should draft.", status=400)
         with store() as memory:
             matter = memory.get_matter(matter_id)
             if matter is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             custom_templates = memory.list_custom_draft_templates()
             if not template_name:
                 template_name = _choose_draft_template(instruction, custom_templates)
@@ -1309,7 +1317,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                             "status": "needs_info",
                             "template": template_name,
                             "title": _draft_template_title(memory, template_name),
-                            "reason": "Mi servono alcuni dati prima di preparare l'atto.",
+                            "reason": "More information is required to prepare the draft.",
                             "missing_params": missing,
                             "suggested_params": params,
                         },
@@ -1382,7 +1390,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         template_name = str(payload.get("template_name", "")).strip()
         if not template_name:
-            return _error("Seleziona un template atto.", status=400)
+            return _error("Select a drafting template.", status=400)
         params = payload.get("params")
         if isinstance(params, str):
             try:
@@ -1390,17 +1398,17 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             except ValueError as exc:
                 return _error(str(exc), status=400)
         if params is not None and not isinstance(params, dict):
-            return _error("I dati del documento devono essere scritti come nome: valore.", status=400)
+            return _error("Use name: value for each document field.", status=400)
         as_of_date = str(payload.get("as_of_date", "")).strip() or datetime.now(timezone.utc).date().isoformat()
         with store() as memory:
             if memory.get_matter(matter_id) is None:
-                return _error(f"Fascicolo non trovato: {matter_id}", status=404)
+                return _error(f"Matter not found: {matter_id}", status=404)
             custom_template = memory.get_custom_draft_template(template_name)
             if custom_template is not None:
                 params_dict = {str(k): str(v) for k, v in (params or {}).items()}
                 missing = [key for key in custom_template.get("required_params", []) if not params_dict.get(key)]
                 if missing:
-                    return _error(f"Parametri mancanti: {', '.join(missing)}", status=400)
+                    return _error(f"Missing fields: {', '.join(missing)}", status=400)
                 rendered = _render_custom_template(custom_template, params_dict)
                 stored = memory.add_matter_document(
                     matter_id,
@@ -1465,7 +1473,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         name = str(payload.get("name", "")).strip()
         arguments = payload.get("arguments") if isinstance(payload.get("arguments"), dict) else {}
         if not name:
-            return _error("Nome tool obbligatorio.", status=400)
+            return _error("Enter a tool name.", status=400)
         with store() as memory:
             try:
                 result = LegalMemoryTools(memory).call(name, arguments)
@@ -1479,9 +1487,9 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         matter_id = str(payload.get("matter_id", "")).strip()
         thesis = str(payload.get("thesis", "")).strip()
         if not matter_id:
-            return _error("Seleziona un fascicolo.", status=400)
+            return _error("Select a matter.", status=400)
         if not thesis:
-            return _error("Inserisci una tesi o obiettivo di analisi.", status=400)
+            return _error("Enter a thesis or analysis objective.", status=400)
         with store() as memory:
             result = memory.analyze_matter(
                 matter_id,
@@ -1495,7 +1503,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         question = str(payload.get("question", "")).strip()
         if not question:
-            return _error("Scrivi una domanda.", status=400)
+            return _error("Enter a question.", status=400)
         with store() as memory:
             settings = resolve_settings(
                 memory,
@@ -1504,7 +1512,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                 overrides=payload.get("llm") if isinstance(payload.get("llm"), dict) else None,
             )
             if not settings["model"] and settings["provider"] != "none":
-                return _error("Configura provider e modello AI in Impostazioni.", status=400)
+                return _error("Configure an AI provider and model in Settings.", status=400)
             client = make_client(settings)
             engine = JudicexAgentRuntime(
                 store=memory,
@@ -1537,7 +1545,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         payload = _json_payload()
         question = str(payload.get("question", "")).strip()
         if not question:
-            return _error("Scrivi una domanda.", status=400)
+            return _error("Enter a question.", status=400)
         area = str(payload.get("area", "") or app.config["JUDICEX_DEFAULT_AREA"]).strip() or None
         matter_id = str(payload.get("matter_id", "")).strip() or None
         recent_user_turns = [
@@ -1582,9 +1590,9 @@ def _json_loads_object(raw: str) -> dict[str, Any]:
     try:
         payload = json.loads(raw or "{}")
     except json.JSONDecodeError as exc:
-        raise ValueError("Formato dati non valido. Scrivi nome: valore, uno per riga.") from exc
+        raise ValueError("Invalid format. Enter one name: value pair per line.") from exc
     if not isinstance(payload, dict):
-        raise ValueError("Formato dati non valido. Scrivi nome: valore, uno per riga.")
+        raise ValueError("Invalid format. Enter one name: value pair per line.")
     return payload
 
 
@@ -1699,7 +1707,7 @@ def _build_basic_pdf(title: str, content: str) -> bytes:
     margin = 54
     leading = 14
     lines_per_page = max(1, int((page_height - (margin * 2)) / leading))
-    lines = _pdf_wrapped_lines(str(title or "Documento Judicex"), width=80)
+    lines = _pdf_wrapped_lines(str(title or "Judicex document"), width=80)
     lines.extend([""])
     lines.extend(_pdf_wrapped_lines(str(content or ""), width=92))
     pages = [lines[index:index + lines_per_page] for index in range(0, len(lines), lines_per_page)] or [[""]]
@@ -1809,22 +1817,22 @@ def _matter_docx_response(matter: dict[str, Any], documents: list[dict[str, Any]
     except ImportError as exc:
         raise RuntimeError("python-docx non è installato.") from exc
     doc = DocxDocument()
-    title = matter.get("title") or "Fascicolo Judicex"
+    title = matter.get("title") or "Judicex matter"
     doc.add_heading(title, level=1)
     meta = doc.add_paragraph()
-    meta.add_run("Cliente: ").bold = True
+    meta.add_run("Client: ").bold = True
     meta.add_run(str(matter.get("client_name") or ""))
     meta.add_run("\nArea: ").bold = True
     meta.add_run(str(matter.get("area") or ""))
-    meta.add_run("\nEsportato: ").bold = True
+    meta.add_run("\nExported: ").bold = True
     meta.add_run(datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
     if matter.get("summary"):
-        doc.add_heading("Sintesi", level=2)
+        doc.add_heading("Summary", level=2)
         doc.add_paragraph(str(matter["summary"]))
-    doc.add_heading("Documenti", level=2)
+    doc.add_heading("Documents", level=2)
     for index, item in enumerate(documents, start=1):
-        doc.add_heading(f"{index}. {item.get('title') or 'Documento'}", level=3)
-        doc.add_paragraph(f"Tipo: {item.get('kind') or 'documento'}")
+        doc.add_heading(f"{index}. {item.get('title') or 'Document'}", level=3)
+        doc.add_paragraph(f"Type: {item.get('kind') or 'document'}")
         _add_docx_body(doc, str(item.get("content") or ""))
     data = io.BytesIO()
     doc.save(data)
@@ -1900,7 +1908,7 @@ def _document_preview_payload(document: dict[str, Any], source_path: Path | None
             for index, page in enumerate(reader.pages[:50], start=1):
                 text_by_page.append({"page": index, "text": (page.extract_text() or "").strip()})
         except Exception as exc:
-            text_by_page.append({"page": 1, "text": f"Errore lettura PDF: {exc}"})
+            text_by_page.append({"page": 1, "text": f"Could not read PDF: {exc}"})
     elif source_path and suffix in {".png", ".jpg", ".jpeg", ".webp", ".tif", ".tiff", ".bmp", ".gif"}:
         viewer = "image"
     return {
@@ -2317,22 +2325,22 @@ def _draft_target_param(label: str, required: list[str]) -> str:
     if normalized in required_set:
         return normalized
     aliases = {
-        "creditore": ["creditore", "ricorrente", "attore", "cliente"],
-        "debitore": ["debitore", "resistente", "convenuto", "controparte"],
-        "opponente": ["opponente", "attore", "cliente"],
-        "opposto": ["opposto", "creditore", "controparte"],
-        "locatore": ["locatore", "proprietario", "cliente"],
-        "conduttore": ["conduttore", "inquilino", "debitore", "controparte"],
-        "importo": ["importo", "credito", "somma", "totale"],
-        "totale_dovuto": ["totale_dovuto", "totale", "morosita", "importo"],
-        "canone_mensile": ["canone_mensile", "canone", "affitto"],
-        "mensilita_dovute": ["mensilita_dovute", "mensilita", "mesi"],
-        "tribunale": ["tribunale", "foro"],
-        "causale": ["causale", "oggetto", "motivo"],
-        "motivi_opposizione": ["motivi_opposizione", "motivi", "ragioni", "contestazioni"],
-        "immobile": ["immobile", "indirizzo", "locale"],
-        "decreto_numero": ["decreto_numero", "decreto", "numero_decreto"],
-        "data_notifica": ["data_notifica", "notifica", "data"],
+        "creditore": ["creditor", "claimant", "client", "creditore", "ricorrente", "attore", "cliente"],
+        "debitore": ["debtor", "respondent", "defendant", "debitore", "resistente", "convenuto", "controparte"],
+        "opponente": ["opposing party", "applicant", "opponente", "attore", "cliente"],
+        "opposto": ["respondent", "creditor", "opposto", "creditore", "controparte"],
+        "locatore": ["landlord", "locatore", "proprietario", "cliente"],
+        "conduttore": ["tenant", "conduttore", "inquilino", "debitore", "controparte"],
+        "importo": ["amount", "importo", "credito", "somma", "totale"],
+        "totale_dovuto": ["total due", "arrears", "totale_dovuto", "totale", "morosita", "importo"],
+        "canone_mensile": ["monthly rent", "canone_mensile", "canone", "affitto"],
+        "mensilita_dovute": ["months unpaid", "mensilita_dovute", "mensilita", "mesi"],
+        "tribunale": ["court", "tribunale", "foro"],
+        "causale": ["subject", "reason", "causale", "oggetto", "motivo"],
+        "motivi_opposizione": ["grounds", "grounds for opposition", "motivi_opposizione", "motivi", "ragioni", "contestazioni"],
+        "immobile": ["property", "address", "immobile", "indirizzo", "locale"],
+        "decreto_numero": ["payment order number", "decreto_numero", "decreto", "numero_decreto"],
+        "data_notifica": ["date of service", "data_notifica", "notifica", "data"],
     }
     for target, names in aliases.items():
         if target in required_set and normalized in {_normalize_label(item) for item in names}:
@@ -2374,7 +2382,7 @@ def _friendly_draft_error(message: str) -> str:
     if "missing required params" in message:
         missing = re.findall(r"'([^']+)'", message)
         if missing:
-            return "Mi servono questi dati: " + ", ".join(missing)
+            return "Missing fields: " + ", ".join(missing)
     return message
 
 
@@ -2452,11 +2460,11 @@ def _verify_local_password(password: str, auth: dict[str, Any]) -> bool:
 def _login_page() -> str:
     return """
 <!doctype html>
-<html lang="it">
+<html lang="en">
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Judicex - Accesso</title>
+    <title>Judicex sign-in</title>
     <style>
       body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:Inter,system-ui,sans-serif;color:#111;background:#fff}
       main{width:min(420px,calc(100vw - 32px));border:1px solid #e5e5e5;border-radius:10px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.08)}
@@ -2471,10 +2479,10 @@ def _login_page() -> str:
   <body>
     <main>
       <h1>Judicex</h1>
-      <p>Inserisci la password locale per aprire la memoria di lavoro.</p>
+      <p>Enter the local password to open your workspace.</p>
       <form id="loginForm">
-        <input id="password" type="password" autocomplete="current-password" placeholder="Password locale" autofocus>
-        <button>Entra</button>
+        <input id="password" type="password" autocomplete="current-password" placeholder="Local password" autofocus>
+        <button>Sign in</button>
         <div id="error" class="error"></div>
       </form>
     </main>
@@ -2489,7 +2497,7 @@ def _login_page() -> str:
           body: JSON.stringify({password: document.getElementById("password").value})
         });
         if (response.ok) window.location.reload();
-        else error.textContent = (await response.json().catch(() => ({}))).error || "Accesso non riuscito.";
+        else error.textContent = (await response.json().catch(() => ({}))).error || "Sign-in failed.";
       });
     </script>
   </body>
@@ -2550,7 +2558,7 @@ def _restore_backup(db_path: Path, upload: Any) -> dict[str, Any]:
         with zipfile.ZipFile(backup_path) as archive:
             names = set(archive.namelist())
             if "memory.db" not in names or "judicex_backup.json" not in names:
-                raise ValueError("Backup Judicex non valido.")
+                raise ValueError("Invalid Judicex backup.")
             restored_db = temp_dir_path / "memory.db"
             archive.extract("memory.db", temp_dir_path)
             with LegalMemoryStore(restored_db) as restored:

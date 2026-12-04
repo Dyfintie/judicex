@@ -1,0 +1,232 @@
+"""Local two-person intake demo and evidence-backed draft suggestions."""
+
+from __future__ import annotations
+
+import io
+import re
+import tempfile
+from datetime import datetime
+from functools import lru_cache
+from pathlib import Path
+from secrets import token_urlsafe
+from threading import Lock
+from time import monotonic
+
+from flask import abort, jsonify, render_template, request
+
+
+DATE = r"(?:\d{4}-\d{2}-\d{2}|[A-Za-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}|\d{1,2}(?:st|nd|rd|th)? [A-Za-z]+ \d{4})"
+
+
+FIELDS = {
+    "client": ("Client name", r"(?:my name is|i am|i'm) ([A-Za-z][\w'’ -]{1,59}?)(?=\s+(?:and|from)\b|[.,!?]|$)", "What is your full name?"),
+    "other_party": ("Other party", r"(?:sent (?:the|an|my) invoice to|invoiced|the (?:client|customer|company) is) ([A-Za-z][\w&'’ -]{1,75}?)(?=\s+(?:for|on|and)\b|[.,!?]|$)", "Who did you invoice?"),
+    "amount": ("Invoice amount", r"((?:INR|USD|EUR|GBP|₹|\$|€|£)\s?\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s+(?:rupees|dollars|euros|pounds)\b)", "What amount and currency are on the invoice?"),
+    "sent_date": ("Invoice sent on", rf"(?:sent|issued)\b[^.!?]{{0,90}}?\bon ({DATE})\b", "On what date did you send the invoice?"),
+    "due_date": ("Payment due on", rf"(?:payment was due|due date was|due) (?:on )?({DATE})\b", "What was the payment due date?"),
+}
+
+
+def date_key(value):
+    clean = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", value, flags=re.IGNORECASE).replace(",", "")
+    for fmt in ("%Y-%m-%d", "%d %B %Y", "%B %d %Y", "%d %b %Y", "%b %d %Y"):
+        try:
+            return datetime.strptime(clean, fmt).date().isoformat()
+        except ValueError:
+            continue
+    return None
+
+
+def suggestions(turns):
+    """Keep distinct candidates and their source turns for lawyer review."""
+    form = {}
+    for key, (label, pattern, question) in FIELDS.items():
+        candidates = {}
+        for index, turn in enumerate(turns, 1):
+            for match in re.finditer(pattern, turn["text"], re.IGNORECASE):
+                value = match[1].strip().rstrip(",").strip()
+                identity = date_key(value) if key.endswith("_date") else value.casefold()
+                if identity is not None:
+                    candidates.setdefault(identity, {"value": value, "turn": index})
+        values = list(candidates.values())
+        form[key] = {
+            "label": label,
+            "value": values[0]["value"] if len(values) == 1 else "",
+            "candidates": values,
+            "question": question if len(values) != 1 else "",
+        }
+    return form
+
+
+@lru_cache(maxsize=1)
+def speech_model():
+    from faster_whisper import WhisperModel
+
+    return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True)
+
+
+def register_intake(app, store):
+    rooms = {}
+    lock = Lock()
+
+    def room_for(room_id, role):
+        room = rooms.get(room_id)
+        if room is None or room["expires"] <= monotonic():
+            abort(404, "Intake room expired or was not found.")
+        if role == "client" and request.headers.get("Authorization") != f"Bearer {room['invite']}":
+            abort(404, "Intake room expired or was not found.")
+        return room
+
+    @app.get("/intake")
+    def intake_lawyer():
+        return render_template("intake.html", role="lawyer")
+
+    @app.get("/intake/client")
+    def intake_client():
+        return render_template("intake.html", role="client")
+
+    @app.post("/api/intake/rooms")
+    def create_intake_room():
+        payload = request.get_json(silent=True)
+        if not isinstance(payload, dict):
+            abort(400, "Choose an existing matter.")
+        matter_id = str(payload.get("matter_id", ""))
+        with store() as memory:
+            if memory.get_matter(matter_id) is None:
+                abort(404, "Choose an existing matter.")
+        with lock:
+            now = monotonic()
+            for room_id in [key for key, room in rooms.items() if room["expires"] <= now]:
+                del rooms[room_id]
+            if len(rooms) >= 30:
+                abort(409, "Too many active intake rooms.")
+            room_id = token_urlsafe(18)
+            invite = token_urlsafe(24)
+            rooms[room_id] = {
+                "matter_id": matter_id, "invite": invite, "expires": now + 7200,
+                "turns": [], "files": [], "offer": None, "answer": None,
+                "ended": False, "saved": None,
+            }
+        return jsonify(id=room_id, invite=invite)
+
+    @app.route("/api/intake/client/<room_id>", methods=["GET", "POST"])
+    @app.route("/api/intake/rooms/<room_id>", methods=["GET", "POST"])
+    def intake_room(room_id):
+        role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
+        with lock:
+            room = room_for(room_id, role)
+            if request.method == "GET":
+                data = {key: room[key] for key in ("files", "offer", "answer", "ended")}
+                if role == "lawyer":
+                    data.update(turns=room["turns"], form=suggestions(room["turns"]), saved=room["saved"])
+                return jsonify(data)
+
+            payload = request.get_json(silent=True)
+            if payload is not None and not isinstance(payload, dict):
+                abort(400, "Expected an intake action.")
+            payload = payload or {}
+            action = payload.get("action") or request.form.get("action")
+            signal = "offer" if role == "lawyer" else "answer"
+            if action == "end":
+                room["ended"] = True
+            elif room["ended"] and action != "save":
+                abort(409, "This call has ended.")
+            elif action == signal:
+                description = payload.get("description")
+                if not isinstance(description, dict) or description.get("type") != signal:
+                    abort(400, "Invalid call signal.")
+                sdp = description.get("sdp")
+                if not isinstance(sdp, str) or len(sdp) > 60_000:
+                    abort(400, "Invalid call description.")
+                if room[signal] and room[signal] != description:
+                    abort(409, "Use a new invitation to reconnect.")
+                room[signal] = {"type": signal, "sdp": sdp}
+            elif action == "upload" and role == "client":
+                upload = request.files.get("file")
+                filename = Path(upload.filename or "").name if upload else ""
+                if Path(filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
+                    abort(400, "Select a PDF, DOCX, text file, or image.")
+                if len(room["files"]) >= 10:
+                    abort(409, "This room already has ten uploads.")
+                data = upload.stream.read(8 * 1024 * 1024 + 1)
+                if not data or len(data) > 8 * 1024 * 1024:
+                    abort(400, "Choose a nonempty file smaller than 8 MB.")
+                with tempfile.TemporaryDirectory() as tmp, store() as memory:
+                    path = Path(tmp) / filename
+                    path.write_bytes(data)
+                    result = memory.add_matter_document_file(
+                        room["matter_id"], path, title=path.stem,
+                        metadata={"uploaded_filename": filename, "intake_room": room_id},
+                    )
+                if not result.get("document"):
+                    abort(409, "The matter could not accept the upload.")
+                room["files"].append(filename)
+            elif action == "turn" and role == "client":
+                if payload.get("consent") is not True:
+                    abort(400, "Confirm consent before adding a transcript.")
+                raw = payload.get("text")
+                line = raw.strip() if isinstance(raw, str) else ""
+                turn_id = str(payload.get("id", ""))
+                if not line or len(line) > 1200 or not re.fullmatch(r"[a-f0-9-]{36}", turn_id):
+                    abort(400, "Enter a transcript turn of up to 1,200 characters.")
+                if any(turn["id"] == turn_id for turn in room["turns"]):
+                    return jsonify(ok=True)
+                if len(room["turns"]) >= 80:
+                    abort(409, "This room has reached its transcript limit.")
+                room["turns"].append({"id": turn_id, "text": line})
+            elif action == "save" and role == "lawyer":
+                if not room["ended"]:
+                    abort(409, "End the call before saving the reviewed intake.")
+                fields = payload.get("fields")
+                if not isinstance(fields, dict):
+                    abort(400, "Send the reviewed intake fields.")
+                if any(not isinstance(fields.get(key), str) or len(fields[key]) > 250 for key in FIELDS):
+                    abort(400, "Review the values before saving.")
+                notes = str(payload.get("notes", "")).strip()
+                if len(notes) > 2000:
+                    abort(400, "Limit notes to 2,000 characters.")
+                if not any(value.strip() for key, value in fields.items() if key in FIELDS) and not notes:
+                    abort(400, "Add a reviewed value or note.")
+                lines = ["Unpaid invoice intake — lawyer-reviewed draft", ""]
+                lines.extend(f"{label}: {fields[key].strip() or 'Pending'}" for key, (label, _, _) in FIELDS.items())
+                lines.extend(["", "Lawyer notes", notes or "None.", "", "Uploaded files", *room["files"]])
+                lines.extend(["", "Client statements", *(
+                    f"{number}. {turn['text']}" for number, turn in enumerate(room["turns"], 1)
+                )])
+                content = "\n".join(lines)
+                with store() as memory:
+                    document_id = f"intake-{room_id}"
+                    existing = memory.get_matter_document(document_id)
+                    if existing is None or existing["content"] != content:
+                        result = memory.add_matter_document(
+                            room["matter_id"], document_id=document_id,
+                            title="Reviewed client intake", kind="draft", content=content,
+                            metadata={"intake_room": room_id},
+                        )
+                        if not result.get("document"):
+                            abort(409, "The matter could not save the intake.")
+                room["saved"] = document_id
+            else:
+                abort(400, "Unknown intake action.")
+            return jsonify(ok=True, saved=room["saved"]) if action == "save" else jsonify(ok=True)
+
+    @app.post("/api/intake/client/<room_id>/transcribe")
+    def transcribe_intake_turn(room_id):
+        with lock:
+            if room_for(room_id, "client")["ended"]:
+                abort(409, "This call has ended.")
+        audio = request.files.get("audio")
+        if request.form.get("consent") != "yes" or not audio:
+            abort(400, "Confirm consent and record a client turn.")
+        data = audio.stream.read(3 * 1024 * 1024 + 1)
+        if not data or len(data) > 3 * 1024 * 1024:
+            abort(400, "Record a shorter turn.")
+        try:
+            model = speech_model()
+        except (ImportError, OSError, ValueError, RuntimeError):
+            abort(503, "Local speech model is unavailable. Paste or type the client's words.")
+        try:
+            segments, _ = model.transcribe(io.BytesIO(data), language="en", vad_filter=True)
+            return jsonify(text=" ".join(segment.text.strip() for segment in segments).strip())
+        except (OSError, ValueError, RuntimeError):
+            abort(400, "The audio could not be transcribed. Paste or type the client's words.")

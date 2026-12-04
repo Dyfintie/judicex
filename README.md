@@ -147,6 +147,10 @@ description and database tables, and
 [docs/JUDICEX_PRODUCT_STRATEGY.md](docs/JUDICEX_PRODUCT_STRATEGY.md) for
 the product thesis.
 
+## DTI video intake demo
+
+Run the [client and lawyer demo](docs/DTI_DEMO.md) to upload a fictional invoice, join a video consultation, and turn client statements into a lawyer-reviewed intake draft. The demo extends the [original Judicex project](https://github.com/JustVugg/judicex).
+
 ## Quick start
 
 ```bash

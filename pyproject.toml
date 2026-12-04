@@ -20,6 +20,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+intake = ["faster-whisper>=1.1,<2"]
 crypto = [
     "cryptography>=42,<46",
 ]

@@ -1,0 +1,7 @@
+FICTIONAL DEMO INVOICE
+Invoice INV-DEMO-041
+Issued by Asha Rao to Northstar Studio
+Invoice date: 12 November 2026
+Payment due: 30 November 2026
+Amount: INR 18,000
+Description: Design services
