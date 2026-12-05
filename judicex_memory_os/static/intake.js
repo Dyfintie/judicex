@@ -60,6 +60,13 @@ function list(id, entries) {
 }
 
 function updateForm(state) {
+  const phaseText = {
+    ready_for_review: "All fields have suggestions. End the call when ready to review.",
+    lawyer_review: "Review the draft below and save it to the matter.",
+    saved: "The reviewed draft is in the matter.",
+  };
+  const nextStep = state.follow_up?.question || phaseText[state.phase] || "";
+  if (byId("next-step").textContent !== nextStep) byId("next-step").textContent = nextStep;
   list("transcript", state.turns.map((turn) => turn.text));
   for (const [key, field] of Object.entries(state.form)) {
     if (!formInputs.has(key)) {
@@ -342,6 +349,7 @@ if (lawyer) {
       const result = await roomRequest({ action: "save", fields, notes: byId("notes").value });
       byId("saved").href = `/api/matter-documents/${encodeURIComponent(result.saved)}/download`;
       byId("saved").hidden = false;
+      byId("next-step").textContent = "The reviewed draft is in the matter.";
       status("Reviewed draft saved to the matter.");
     } catch (error) {
       status(error.message);

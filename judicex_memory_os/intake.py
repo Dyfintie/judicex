@@ -13,7 +13,8 @@ from time import monotonic
 
 from flask import abort, jsonify, render_template, request
 
-from .intake_extraction import FIELDS, suggestions
+from .intake_extraction import FIELDS
+from .intake_workflow import build_langgraph_runner, run_intake
 
 
 @lru_cache(maxsize=1)
@@ -23,7 +24,8 @@ def speech_model():
     return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True)
 
 
-def register_intake(app, store):
+def register_intake(app, store, *, use_langgraph=False):
+    advance = build_langgraph_runner() if use_langgraph else run_intake
     rooms = {}
     lock = Lock()
 
@@ -80,10 +82,8 @@ def register_intake(app, store):
                 data = {key: room[key] for key in ("offer", "answer", "ended")}
                 data["files"] = [upload["filename"] for upload in room["uploads"]]
                 if role == "lawyer":
-                    data.update(
-                        turns=room["turns"], form=suggestions(room["turns"]),
-                        saved=room["saved"], uploads=room["uploads"],
-                    )
+                    review = advance({key: room[key] for key in ("turns", "ended", "saved")})
+                    data.update(review, uploads=room["uploads"])
                 return jsonify(data)
 
             payload = request.get_json(silent=True)

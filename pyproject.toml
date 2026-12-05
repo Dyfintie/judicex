@@ -22,6 +22,7 @@ dependencies = [
 [project.optional-dependencies]
 # faster-whisper 1.2.1 passes a keyword removed in PyAV 19.
 intake = ["faster-whisper>=1.1,<2", "av<19"]
+workflow = ["langgraph>=1,<2"]
 crypto = [
     "cryptography>=42,<46",
 ]

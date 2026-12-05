@@ -67,7 +67,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
 
     intake_enabled = os.getenv("JUDICEX_INTAKE_DEMO") == "1"
     if intake_enabled:
-        register_intake(app, store)
+        register_intake(app, store, use_langgraph=os.getenv("JUDICEX_INTAKE_WORKFLOW") == "langgraph")
 
     @app.before_request
     def require_local_auth():

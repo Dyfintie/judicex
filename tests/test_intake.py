@@ -49,6 +49,7 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(len(initial["turns"]), 1)
             self.assertEqual(initial["form"]["client"]["value"], "Asha Rao")
             self.assertTrue(initial["form"]["due_date"]["question"])
+            self.assertEqual(initial["follow_up"]["field"], "other_party")
 
             for line in (
                 "Payment was due on 30 November 2026.",
@@ -56,7 +57,10 @@ class IntakeTests(unittest.TestCase):
                 "Payment was due on 5 December 2026.",
             ):
                 self.assertEqual(share(line).status_code, 200)
-            form = lawyer.get(lawyer_room).json["form"]
+            state = lawyer.get(lawyer_room).json
+            self.assertEqual(state["follow_up"]["field"], "due_date")
+            self.assertEqual(state["follow_up"]["status"], "conflicting")
+            form = state["form"]
             self.assertEqual(form["due_date"]["value"], "")
             self.assertEqual([c["turn"] for c in form["due_date"]["candidates"]], [2, 4])
 
@@ -71,6 +75,7 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(lawyer.post(lawyer_room, json={"action": "end"}).status_code, 200)
             saved = lawyer.post(lawyer_room, json=reviewed)
             self.assertEqual(saved.status_code, 200)
+            self.assertEqual(lawyer.get(lawyer_room).json["phase"], "saved")
             self.assertEqual(lawyer.post(lawyer_room, json=reviewed).json, saved.json)
             downloaded = lawyer.get(f"/api/matter-documents/{saved.json['saved']}/download")
             self.assertIn(b"Payment due on: 30 November 2026", downloaded.data)
