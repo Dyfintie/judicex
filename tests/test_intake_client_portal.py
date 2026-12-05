@@ -106,6 +106,25 @@ class IntakeClientPortalTests(unittest.TestCase):
             answer["description"]["sdp"] = relay_sdp
             self.assertEqual(client.post(guest_url, json=answer, headers=headers).status_code, 200)
 
+            reconnect = {"action": "reconnect", "call_attempt": 1}
+            self.assertEqual(client.post(guest_url, json=reconnect).status_code, 404)
+            self.assertEqual(client.post(guest_url, json=reconnect, headers=headers).json["call_attempt"], 2)
+            self.assertEqual(lawyer.post(lawyer_url, json=reconnect).json["call_attempt"], 2)
+            self.assertEqual(lawyer.post(lawyer_url, json=offer).status_code, 409)
+            self.assertEqual(client.post(guest_url, json=answer, headers=headers).status_code, 409)
+            for state in (client.get(guest_url, headers=headers).json, lawyer.get(lawyer_url).json):
+                self.assertIsNone(state["offer"])
+                self.assertIsNone(state["answer"])
+                self.assertFalse(state["ended"])
+
+            offer["call_attempt"] = answer["call_attempt"] = 2
+            self.assertEqual(client.post(guest_url, json=answer, headers=headers).status_code, 409)
+            self.assertEqual(lawyer.post(lawyer_url, json=offer).status_code, 200)
+            self.assertEqual(client.post(guest_url, json=answer, headers=headers).status_code, 200)
+            self.assertEqual(lawyer.post(lawyer_url, json={"action": "end"}).status_code, 200)
+            reconnect["call_attempt"] = 2
+            self.assertEqual(client.post(guest_url, json=reconnect, headers=headers).status_code, 409)
+
     def test_client_consent_enforced_for_share_and_transcribe(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}

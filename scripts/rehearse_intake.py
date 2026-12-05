@@ -176,6 +176,28 @@ def rehearse(base_url, *, sample=None, headed=False):
             current = page.evaluate(playback)
             assert current["frames"] >= initial["frames"] + 5, (initial, current)
             assert current["time"] > initial["time"] and not current["paused"], (initial, current)
+
+        client.evaluate("""() => {
+          Object.defineProperty(peer, "connectionState", {value: "failed"});
+          peer.onconnectionstatechange();
+        }""")
+        expect(client.locator("#status")).to_contain_text("Select Reconnect video to reuse this invitation.")
+        client.get_by_role("button", name="Reconnect video").click()
+        expect(lawyer.locator("#join")).to_have_text("Rejoin with camera and mic")
+        expect(client.locator("#join")).to_have_text("Rejoin with camera and mic")
+        expect(client.locator("#join")).to_be_disabled()
+        expect(lawyer.locator("#invite")).to_have_value(invite)
+        assert client.url == invite
+        expect(attachment).to_be_visible()
+        expect(lawyer.locator("#transcript li")).to_have_count(4)
+        expect(lawyer.locator("#field-due_date")).to_have_value("30 November 2026")
+        expect(lawyer.locator("#notes")).to_have_value("Checked the payment due date against INV-DEMO-041.")
+        lawyer.locator("#join").click()
+        client.locator("#join").click(timeout=15000)
+        for page in (lawyer, client):
+            expect(page.locator("#status")).to_have_text("Video call connected.", timeout=20000)
+            page.wait_for_function(f"async () => (await ({playback})()).frames >= 5", timeout=15000)
+
         lawyer.locator("#end").click()
         expect(client.locator("#status")).to_contain_text("The consultation has ended.")
         for page in (lawyer, client):
@@ -219,7 +241,7 @@ def main():
             runner.join()
             server.server_close()
     speech = "local speech and typed fallback" if args.speech_sample else "typed statements"
-    print(f"Passed Firefox rehearsal with {speech}: invite, upload isolation, WebRTC, review, and saved draft.")
+    print(f"Passed Firefox rehearsal with {speech}: invite, upload isolation, WebRTC reconnect, review, and saved draft.")
 
 
 if __name__ == "__main__":

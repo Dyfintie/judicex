@@ -1,4 +1,5 @@
 const byId = (id) => document.getElementById(id);
+const reconnect = byId("reconnect");
 const role = document.body.dataset.role;
 const lawyer = role === "lawyer";
 const status = (text) => { byId("status").textContent = text; };
@@ -11,7 +12,9 @@ let stream;
 let recorder;
 let ended = false;
 let joining = false;
-let reconnectNeedsInvite = false;
+let mediaFailed = false;
+let callAttempt = null;
+let resetting = false;
 let processing = false;
 let sharedTurn = null;
 let pollTimer;
@@ -114,6 +117,7 @@ function stopCall() {
   }
   byId("join").disabled = true;
   byId("end").disabled = true;
+  if (reconnect) reconnect.disabled = true;
   status(lawyer ? "Call ended. Review the draft and save it to the matter." : "The consultation has ended. Your lawyer can now review and save the draft.");
 }
 
@@ -171,7 +175,7 @@ async function playRemote() {
 
 byId("play-remote").addEventListener("click", playRemote);
 
-async function sendDescription(connection, type) {
+async function sendDescription(connection, type, attempt) {
   await connection.setLocalDescription(type === "offer" ? await connection.createOffer() : await connection.createAnswer());
   const config = connection.getConfiguration();
   const bundledRelay = config.iceTransportPolicy === "relay" && config.bundlePolicy === "max-bundle";
@@ -188,7 +192,7 @@ async function sendDescription(connection, type) {
         cleanup();
         reject(new Error(bundledRelay
           ? "The device could not reach the video relay. Check Tailscale and try joining again."
-          : "Network setup timed out. Create a new invitation and retry."));
+          : "Network setup timed out. Check your connection and try joining again."));
       }, bundledRelay ? 15000 : 7500);
       function ready() {
         if (!readyToSignal()) return;
@@ -201,7 +205,9 @@ async function sendDescription(connection, type) {
     });
   }
   if (peer === connection && !ended) {
-    await roomRequest({ action: type, description: connection.localDescription.toJSON() });
+    await roomRequest({
+      action: type, description: connection.localDescription.toJSON(), call_attempt: attempt,
+    });
   }
 }
 
@@ -218,8 +224,23 @@ async function poll() {
       stopCall();
       return;
     }
+    const attempt = state.call_attempt ?? null;
+    if (callAttempt !== null && attempt !== callAttempt) {
+      releaseMedia();
+      mediaFailed = false;
+      byId("join").textContent = "Rejoin with camera and mic";
+      status(lawyer ? "Video restarted. Rejoin, then ask your client to rejoin using the same link."
+        : "Video restarted. Rejoin once the lawyer is ready.");
+    }
+    callAttempt = attempt;
+    if (reconnect) {
+      reconnect.hidden = callAttempt === null;
+      reconnect.disabled = resetting || (!state.offer && !mediaFailed);
+    }
     byId("end").disabled = false;
-    if (!joining && !peer) byId("join").disabled = reconnectNeedsInvite || (!lawyer && !state.offer);
+    byId("join").disabled = joining || Boolean(peer) || resetting || mediaFailed ||
+      (lawyer ? Boolean(callAttempt !== null && state.offer)
+        : !state.offer || Boolean(callAttempt !== null && state.answer));
     if (lawyer && peer && !joining && state.answer && !peer.remoteDescription) {
       await peer.setRemoteDescription(state.answer);
     }
@@ -236,6 +257,7 @@ async function poll() {
 }
 
 byId("join").addEventListener("click", async () => {
+  const attempt = callAttempt;
   joining = true;
   byId("join").disabled = true;
   try {
@@ -244,7 +266,7 @@ byId("join").addEventListener("click", async () => {
       ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }
       : true;
     const media = await navigator.mediaDevices.getUserMedia({ video, audio: true });
-    if (ended) {
+    if (ended || attempt !== callAttempt) {
       media.getTracks().forEach((track) => track.stop());
       return;
     }
@@ -270,33 +292,54 @@ byId("join").addEventListener("click", async () => {
       if (connection.connectionState === "connected") status("Video call connected.");
       if (connection.connectionState === "disconnected") status("Video connection interrupted.");
       if (connection.connectionState === "failed") {
-        reconnectNeedsInvite = true;
+        mediaFailed = true;
         releaseMedia();
-        status("Video connection failed. End the call and create a new invitation to reconnect.");
+        status(callAttempt !== null && reconnect
+          ? "Video connection failed. Select Reconnect video to reuse this invitation."
+          : "Video connection failed. End the call and create a new invitation to reconnect.");
+        poll();
       }
     };
 
     if (lawyer) {
-      await sendDescription(connection, "offer");
+      await sendDescription(connection, "offer", attempt);
       if (!ended && peer === connection) status("Waiting for the client to join.");
     } else {
       const state = await roomRequest();
       if (peer !== connection || ended) return;
+      if ((state.call_attempt ?? null) !== attempt) {
+        await poll();
+        return;
+      }
       await connection.setRemoteDescription(state.offer);
-      await sendDescription(connection, "answer");
+      await sendDescription(connection, "answer", attempt);
       if (!ended && peer === connection && connection.connectionState !== "connected") {
         status("Connecting to the lawyer…");
       }
     }
   } catch (error) {
-    releaseMedia();
-    if (!ended) {
+    if (!ended && attempt === callAttempt) {
+      releaseMedia();
       status(error.name === "NotAllowedError"
-        ? "Allow camera and microphone access in Firefox, then try again."
+        ? "Allow camera and microphone access in your browser, then try again."
         : error.message);
     }
   } finally {
     joining = false;
+  }
+});
+
+reconnect?.addEventListener("click", async () => {
+  resetting = true;
+  reconnect.disabled = true;
+  byId("join").disabled = true;
+  try {
+    await roomRequest({ action: "reconnect", call_attempt: callAttempt });
+  } catch (error) {
+    status(error.message);
+  } finally {
+    resetting = false;
+    await poll();
   }
 });
 

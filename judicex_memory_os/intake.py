@@ -80,7 +80,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
             rooms[room_id] = {
                 "matter_id": matter_id, "invite": invite, "expires": now + 7200,
                 "turns": [], "uploads": [], "offer": None, "answer": None,
-                "ended": False, "saved": None,
+                "call_attempt": 1, "ended": False, "saved": None,
             }
         return jsonify(id=room_id, invite=invite)
 
@@ -91,7 +91,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
         with lock:
             room = room_for(room_id, role)
             if request.method == "GET":
-                data = {key: room[key] for key in ("offer", "answer", "ended")}
+                data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended")}
                 data["files"] = [upload["filename"] for upload in room["uploads"]]
                 data["rtc_config"] = rtc_config or {}
                 if role == "lawyer":
@@ -109,7 +109,18 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 room["ended"] = True
             elif room["ended"] and action != "save":
                 abort(409, "This call has ended.")
+            elif action == "reconnect":
+                attempt = payload.get("call_attempt")
+                if type(attempt) is not int or not 1 <= attempt <= room["call_attempt"]:
+                    abort(400, "Invalid video call attempt.")
+                if attempt == room["call_attempt"]:
+                    room.update(call_attempt=attempt + 1, offer=None, answer=None)
+                return jsonify(call_attempt=room["call_attempt"])
             elif action == signal:
+                if payload.get("call_attempt", 1) != room["call_attempt"]:
+                    abort(409, "The video call was restarted. Rejoin with camera and mic.")
+                if signal == "answer" and room["offer"] is None:
+                    abort(409, "Wait for the lawyer to rejoin the call.")
                 description = payload.get("description")
                 if not isinstance(description, dict) or description.get("type") != signal:
                     abort(400, "Invalid call signal.")
@@ -123,7 +134,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 elif not candidate_types:
                     abort(422, "The device found no working video route. Check your connection and try joining again.")
                 if room[signal] and room[signal] != description:
-                    abort(409, "Use a new invitation to reconnect.")
+                    abort(409, "Select Reconnect video to restart the call.")
                 room[signal] = {"type": signal, "sdp": sdp}
             elif action == "upload" and role == "client":
                 upload = request.files.get("file")
