@@ -11,9 +11,11 @@ let stream;
 let recorder;
 let ended = false;
 let joining = false;
+let reconnectNeedsInvite = false;
 let processing = false;
 let sharedTurn = null;
 let pollTimer;
+let pollVersion = 0;
 
 async function requestJson(url, options = {}) {
   const response = await fetch(url, { cache: "no-store", ...options });
@@ -95,53 +97,101 @@ function updateForm(state) {
 function stopCall() {
   if (ended) return;
   ended = true;
-  if (recorder?.state === "recording") recorder.stop();
-  peer?.close();
-  stream?.getTracks().forEach((track) => track.stop());
-  byId("local").srcObject = null;
-  byId("remote").srcObject = null;
+  releaseMedia();
   if (lawyer) {
     byId("save").disabled = false;
   } else {
     byId("upload").querySelector("button").disabled = true;
-    updateClientActions();
+    byId("consent").disabled = true;
   }
   byId("join").disabled = true;
   byId("end").disabled = true;
   status(lawyer ? "Call ended. Review the draft and save it to the matter." : "The consultation has ended. Your lawyer can now review and save the draft.");
 }
 
-function updateClientActions() {
-  const consent = byId("consent").checked;
-  byId("record").disabled = !consent || !stream || ended || processing || !window.MediaRecorder;
-  byId("share").disabled = !consent || !room || ended || processing || recorder?.state === "recording";
+function releaseMedia() {
+  if (recorder?.state === "recording") recorder.stop();
+  peer?.close();
+  peer = null;
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  byId("local").srcObject = null;
+  byId("remote").srcObject = null;
+  byId("play-remote").hidden = true;
+  updateMediaControls();
 }
 
-async function sendDescription(type) {
-  await peer.setLocalDescription(type === "offer" ? await peer.createOffer() : await peer.createAnswer());
-  if (peer.iceGatheringState !== "complete") {
+function updateClientActions() {
+  const consent = byId("consent").checked;
+  const recording = recorder?.state === "recording";
+  const mic = stream?.getAudioTracks()[0];
+  byId("record").disabled = ended || processing || !window.MediaRecorder ||
+    (!recording && (!consent || !mic?.enabled || mic.readyState !== "live"));
+  byId("share").disabled = !consent || !room || ended || processing || recording;
+  byId("turn").readOnly = processing || recording || ended;
+}
+
+function updateMediaControls() {
+  const mic = stream?.getAudioTracks()[0];
+  const camera = stream?.getVideoTracks()[0];
+  byId("mic").disabled = mic?.readyState !== "live" || recorder?.state === "recording";
+  byId("camera").disabled = camera?.readyState !== "live";
+  byId("mic").textContent = !mic || mic.enabled ? "Mute mic" : "Unmute mic";
+  byId("camera").textContent = !camera || camera.enabled ? "Turn camera off" : "Turn camera on";
+  if (!lawyer) updateClientActions();
+}
+
+for (const [button, kind] of [["mic", "audio"], ["camera", "video"]]) {
+  byId(button).addEventListener("click", () => {
+    const track = stream?.getTracks().find((candidate) => candidate.kind === kind);
+    if (track) track.enabled = !track.enabled;
+    updateMediaControls();
+  });
+}
+
+async function playRemote() {
+  const video = byId("remote");
+  const media = video.srcObject;
+  if (!media) return;
+  try {
+    await video.play();
+    if (video.srcObject === media) byId("play-remote").hidden = true;
+  } catch {
+    if (video.srcObject === media) byId("play-remote").hidden = false;
+  }
+}
+
+byId("play-remote").addEventListener("click", playRemote);
+
+async function sendDescription(connection, type) {
+  await connection.setLocalDescription(type === "offer" ? await connection.createOffer() : await connection.createAnswer());
+  if (connection.iceGatheringState !== "complete") {
     await new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
-        peer.removeEventListener("icegatheringstatechange", ready);
+        connection.removeEventListener("icegatheringstatechange", ready);
         reject(new Error("Network setup timed out. Create a new invitation and retry."));
       }, 7500);
       function ready() {
-        if (peer.iceGatheringState !== "complete") return;
+        if (connection.iceGatheringState !== "complete") return;
         clearTimeout(timeout);
-        peer.removeEventListener("icegatheringstatechange", ready);
+        connection.removeEventListener("icegatheringstatechange", ready);
         resolve();
       }
-      peer.addEventListener("icegatheringstatechange", ready);
+      connection.addEventListener("icegatheringstatechange", ready);
       ready();
     });
   }
-  await roomRequest({ action: type, description: peer.localDescription.toJSON() });
+  if (peer === connection && !ended) {
+    await roomRequest({ action: type, description: connection.localDescription.toJSON() });
+  }
 }
 
 async function poll() {
+  const version = ++pollVersion;
   clearTimeout(pollTimer);
   try {
     const state = await roomRequest();
+    if (ended || version !== pollVersion) return;
     list("files", lawyer ? state.uploads : state.files);
     if (lawyer) updateForm(state);
     if (state.ended) {
@@ -149,20 +199,20 @@ async function poll() {
       return;
     }
     byId("end").disabled = false;
-    if (!joining && !peer) byId("join").disabled = !lawyer && !state.offer;
+    if (!joining && !peer) byId("join").disabled = reconnectNeedsInvite || (!lawyer && !state.offer);
     if (lawyer && peer && !joining && state.answer && !peer.remoteDescription) {
       await peer.setRemoteDescription(state.answer);
     }
   } catch (error) {
-    status(error.message);
-    if (error.status === 404 && !lawyer) {
+    if (ended || version !== pollVersion) return;
+    if (error.status === 404) {
       stopCall();
-      byId("consent").disabled = true;
-      status(error.message);
-      return;
+      if (lawyer) byId("save").disabled = true;
     }
+    status(error.message);
+  } finally {
+    if (!ended && version === pollVersion) pollTimer = setTimeout(poll, 900);
   }
-  if (!ended) pollTimer = setTimeout(poll, 900);
 }
 
 byId("join").addEventListener("click", async () => {
@@ -170,38 +220,56 @@ byId("join").addEventListener("click", async () => {
   byId("join").disabled = true;
   try {
     if (!navigator.mediaDevices) throw new Error("Open Judicex on localhost or over HTTPS for camera access.");
-    stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    const media = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
     if (ended) {
-      stream.getTracks().forEach((track) => track.stop());
+      media.getTracks().forEach((track) => track.stop());
       return;
     }
+    stream = media;
     byId("local").srcObject = stream;
-    peer = new RTCPeerConnection();
-    stream.getTracks().forEach((track) => peer.addTrack(track, stream));
-    peer.ontrack = ({ streams }) => {
+    updateMediaControls();
+
+    const connection = new RTCPeerConnection();
+    peer = connection;
+    for (const track of stream.getTracks()) {
+      connection.addTrack(track, stream);
+      track.addEventListener("ended", updateMediaControls);
+    }
+    connection.ontrack = ({ streams }) => {
+      if (peer !== connection || ended) return;
       byId("remote").srcObject = streams[0];
+      playRemote();
     };
-    peer.onconnectionstatechange = () => {
-      if (peer?.connectionState === "connected") status("Video call connected.");
-      if (peer?.connectionState === "failed") status("Video connection failed. Try a new invitation.");
+    connection.onconnectionstatechange = () => {
+      if (peer !== connection || ended) return;
+      if (connection.connectionState === "connected") status("Video call connected.");
+      if (connection.connectionState === "disconnected") status("Video connection interrupted.");
+      if (connection.connectionState === "failed") {
+        reconnectNeedsInvite = true;
+        releaseMedia();
+        status("Video connection failed. End the call and create a new invitation to reconnect.");
+      }
     };
+
     if (lawyer) {
-      await sendDescription("offer");
-      status("Waiting for the client to join.");
+      await sendDescription(connection, "offer");
+      if (!ended && peer === connection) status("Waiting for the client to join.");
     } else {
       const state = await roomRequest();
-      await peer.setRemoteDescription(state.offer);
-      await sendDescription("answer");
-      if (peer.connectionState !== "connected") status("Connecting to the lawyer…");
-      updateClientActions();
+      if (peer !== connection || ended) return;
+      await connection.setRemoteDescription(state.offer);
+      await sendDescription(connection, "answer");
+      if (!ended && peer === connection && connection.connectionState !== "connected") {
+        status("Connecting to the lawyer…");
+      }
     }
   } catch (error) {
-    peer?.close();
-    peer = null;
-    stream?.getTracks().forEach((track) => track.stop());
-    stream = null;
-    byId("local").srcObject = null;
-    status(error.message);
+    releaseMedia();
+    if (!ended) {
+      status(error.name === "NotAllowedError"
+        ? "Allow camera and microphone access in Firefox, then try again."
+        : error.message);
+    }
   } finally {
     joining = false;
   }
@@ -217,8 +285,9 @@ byId("end").addEventListener("click", async () => {
 });
 
 window.addEventListener("pagehide", () => {
-  peer?.close();
-  stream?.getTracks().forEach((track) => track.stop());
+  ended = true;
+  clearTimeout(pollTimer);
+  releaseMedia();
 });
 
 if (lawyer) {
@@ -326,25 +395,32 @@ if (lawyer) {
       return;
     }
     if (byId("turn").value.trim()) return status("Share or clear the current statement before recording.");
-    recorder = new MediaRecorder(new MediaStream(stream.getAudioTracks()));
+    try {
+      recorder = new MediaRecorder(new MediaStream(stream.getAudioTracks()));
+    } catch {
+      status("This browser could not start recording. Type or paste your answer in the statement box.");
+      return;
+    }
+    const recording = recorder;
     const chunks = [];
     let timeout;
-    recorder.ondataavailable = (event) => chunks.push(event.data);
-    recorder.onstop = async () => {
+    recording.ondataavailable = (event) => chunks.push(event.data);
+    recording.onstop = async () => {
       clearTimeout(timeout);
       byId("record").textContent = "Record my answer";
       if (ended || !byId("consent").checked) {
-        updateClientActions();
+        updateMediaControls();
         return;
       }
       processing = true;
-      updateClientActions();
+      updateMediaControls();
       status("Transcribing your answer on the local server…");
       try {
         const data = new FormData();
         data.set("consent", "yes");
-        data.set("audio", new Blob(chunks, { type: recorder.mimeType }), "turn");
+        data.set("audio", new Blob(chunks, { type: recording.mimeType }), "turn");
         const { text } = await roomRequest(data, "/transcribe");
+        if (ended || !byId("consent").checked) return;
         byId("turn").value = text.slice(0, 1200);
         status(text ? "Check the transcription, then share it." : "No speech detected. Try again or type your answer.");
       } catch (error) {
@@ -354,10 +430,15 @@ if (lawyer) {
         updateClientActions();
       }
     };
-    recorder.start();
-    updateClientActions();
+    try {
+      recording.start();
+    } catch {
+      status("The recording could not start. Type or paste your answer in the statement box.");
+      return;
+    }
+    updateMediaControls();
     timeout = setTimeout(() => {
-      if (recorder.state === "recording") recorder.stop();
+      if (recording.state === "recording") recording.stop();
     }, 20000);
     byId("record").textContent = "Stop and transcribe";
     status("Recording your answer for up to 20 seconds.");
