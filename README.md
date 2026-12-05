@@ -149,7 +149,7 @@ the product thesis.
 
 ## DTI video intake demo
 
-Run the [client and lawyer demo](docs/DTI_DEMO.md) to upload a fictional invoice, join a video consultation, and turn client statements into a lawyer-reviewed intake draft. The demo extends the [original Judicex project](https://github.com/JustVugg/judicex).
+Run the [client and lawyer demo](docs/DTI_DEMO.md) to upload a fictional invoice, join a video consultation, and turn client statements into a lawyer-reviewed intake draft. The demo extends the [original Judicex project](https://github.com/JustVugg/judicex). See the [PowerPoint](docs/Judicex_DTI.pptx) and [DTI work status](docs/DTI_DEMO.md#dti-work-status).
 
 - [x] **Part 1 · Intake design** — [completed spec](docs/DTI_DEMO.md#intake-design) covering the five intake fields, follow-up questions, review rules, and rehearsal checks.
 

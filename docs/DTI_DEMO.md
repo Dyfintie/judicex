@@ -23,7 +23,7 @@ The invoice amount captures the original total. A payment received or a remainin
 - **Conflicting.** Two distinct candidates stay visible with their statement numbers. An unedited input clears so the lawyer can resolve it. Any value the lawyer already entered stays in place for review. Two spellings of the same calendar date count as one candidate.
 - **Saved.** The lawyer ends the call, reviews the values and notes, then saves the draft to the matter. Unresolved fields appear as `Pending` in the saved draft. The original client statements and the names of the uploads appear alongside the reviewed values.
 
-The client checks the transcript and explicitly shares each statement. During this demo, document comparison is a lawyer review step. For the extraction handoff, a statement about a partial payment by itself should leave **Invoice amount** blank. The current prototype can suggest that payment as the invoice total, so this is a known case for the extraction owner to address.
+The client checks the transcript and explicitly shares each statement. The lawyer can open the uploaded invoice from the consultation. A statement about a partial payment by itself leaves **Invoice amount** blank and explains why. Dates with ambiguous numeric ordering prompt the lawyer to confirm the day, month, and year.
 
 ### Acceptance checks
 
@@ -58,7 +58,18 @@ pip install -e '.[intake]'
 python -c 'from faster_whisper import WhisperModel; WhisperModel("base.en", device="cpu", compute_type="int8")'
 ```
 
-Restart Judicex after installing the extra. Without the speech model, enter the scripted statement in the text box and explain that it is standing in for the transcript.
+Restart Judicex after installing the extra. If local transcription is unavailable, enter the scripted statement in the text box and tell the audience you're using manual entry.
+
+### Optional LangGraph workflow
+
+The lawyer's form suggests one follow-up at a time and prioritizes a conflicting field over an empty one. Ending the call changes the workflow to lawyer review, where the lawyer can edit the fields and save the draft. The built-in runner and the optional LangGraph runner use the same rules. Both run locally without an API key.
+
+```bash
+pip install -e '.[workflow]'
+export JUDICEX_INTAKE_WORKFLOW=langgraph
+```
+
+Restart the demo from that shell. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
 
 ## Present both views
 
@@ -66,8 +77,8 @@ Restart Judicex after installing the extra. Without the speech model, enter the 
 | --- | --- | --- |
 | Connect | Choose the matter, create the invitation, and join with camera and mic | Open the copied link in a private window, upload `examples/dti_invoice.txt`, and join the call |
 | Capture | Ask the client for their name and what happened | Check consent. Press **Record my answer**, speak one answer, and press **Stop and transcribe**. Check the text and press **Share statement**. Repeat per answer |
-| Clarify | Watch the form populate. Read the follow-up question next to the empty due date | Share the due date in the third answer |
-| Review | End the call, check supporting statements, edit a field or add a note, and save the reviewed draft | See the call-end confirmation |
+| Clarify | Watch the form populate. Read the suggested follow-up for the empty due date | Share the due date in the third answer |
+| Review | Open the invoice from **Client uploads**. End the call, check the statements, and save the reviewed draft | See the call-end confirmation |
 
 ![Client reviewing a typed statement before sharing it with the lawyer](screenshots/dti-client-statement.png)
 
@@ -79,8 +90,40 @@ Suggested client lines:
 
 To show a conflict, add “Payment was due on 5 December 2026.” The lawyer sees both candidates and their statement numbers with an empty due-date field. Compare with the uploaded invoice, enter **30 November 2026**, and add the note “Checked the payment due date against INV-DEMO-041.”
 
-The saved draft and original upload appear in the matter workspace. Until the lawyer saves, the room and shared statements are kept in the demo server's memory for up to two hours. Only selected audio segments are sent to the local server for transcription. The WebRTC call itself is peer-to-peer.
+Use **Open matter documents** to see the saved draft and original upload together. The mic and camera controls affect each participant’s own media. Until the lawyer saves, the room and shared statements are kept in the demo server's memory for up to two hours. Only selected audio segments are sent to the local server for transcription. The WebRTC call itself is peer-to-peer.
+
+## Rehearse before presenting
+
+1. Open the [PowerPoint](Judicex_DTI.pptx) and introduce the client and lawyer views. Keep the two Firefox windows and the fictional invoice ready.
+2. Switch to the demo after slide 4. Upload the invoice, join the call, and share the first two statements. Point out the suggested question for the missing due date.
+3. Share both due dates. Let the audience see the conflict clear the suggested value. Open the invoice, confirm the date, end the call, and save under the matter.
+4. Return to the deck and show how the team will measure time to a reviewed draft, field accuracy, and lawyer corrections.
+
+Run the browser rehearsal from the repository root. It creates a disposable local database and uses simulated camera and microphone devices.
+
+```bash
+pip install -e '.[test]'
+python -m playwright install firefox
+python -m scripts.rehearse_intake
+```
+
+With the workflow and transcription extras installed and the Whisper weights cached, also try `python -m scripts.rehearse_intake --langgraph --speech-sample answer.wav`. Use a fictional sample saying “The payment was due on November 30, 2026.” The rehearsal checks the invite and attachment access, media controls, follow-up question, conflict, and final download.
+
+## DTI work status
+
+| Slot | Result |
+| --- | --- |
+| 1. Intake design | Complete. Scenario, fields, and [acceptance checks](#acceptance-checks). |
+| 2. English UI | Complete. [PR #1](https://github.com/Dyfintie/judicex/pull/1). |
+| 3. Lawyer workspace | Complete. Open the invoice and the selected matter from the live review. |
+| 4. Client portal | Complete. [PR #3](https://github.com/Dyfintie/judicex/pull/3). |
+| 5. Video call | Complete for the local demo. Two-participant video and mic, camera, and playback controls. |
+| 6. Local transcription | Complete. [PR #2](https://github.com/Dyfintie/judicex/pull/2). |
+| 7. Field extraction | Complete. [PR #4](https://github.com/Dyfintie/judicex/pull/4). |
+| 8. Agent workflow | Complete for the demo. Follow-up prompts and an optional local LangGraph runner. |
+| 9. QA and privacy | Complete for the demo. [Browser rehearsal](#rehearse-before-presenting) and automated access checks. |
+| 10. Slides and rehearsal | Complete. [PowerPoint](Judicex_DTI.pptx) and [presenter sequence](#rehearse-before-presenting). |
 
 ## Scope
 
-The demo uses a rules-based feedback loop for one intake schema. It accepts statements one turn at a time. LangGraph orchestration and model-assisted extraction are future extensions. The sample intake is an internal draft. The inherited sources and litigation examples cover Italian law. Translated drafting templates retain their Italian jurisdiction, identifiers and citations. This localhost demo uses one lawyer workspace, temporary client invitations, and direct WebRTC. Production would require separate identities, matter-level authorization, retention controls and a remote call deployment with HTTPS and a relay.
+The demo uses a rules-based feedback loop for one intake schema and accepts statements one turn at a time. Model-assisted extraction remains a future extension. The sample intake is an internal draft. The inherited sources and litigation examples cover Italian law. Translated drafting templates retain their Italian jurisdiction, identifiers and citations. This localhost demo uses one lawyer workspace, temporary client invitations, and direct WebRTC. Production would require separate identities, matter-level authorization, retention controls and a remote call deployment with HTTPS and a relay.
