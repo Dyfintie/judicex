@@ -1,0 +1,169 @@
+import unittest
+
+from judicex_memory_os.intake_extraction import parse_date, suggestions
+
+
+def form(*lines):
+    return suggestions([{"text": line} for line in lines])
+
+
+def values(field):
+    return [(c["value"], c["turns"]) for c in field["candidates"]]
+
+
+class DemoScriptTests(unittest.TestCase):
+    def test_script_fills_all_five_fields_with_sources(self):
+        result = form(
+            "My name is Asha Rao.",
+            "I sent the invoice to Northstar Studio on 12 November 2026 for 18,000 rupees.",
+            "Payment was due on 30 November 2026.",
+        )
+        expected = {
+            "client": ("Asha Rao", 1),
+            "other_party": ("Northstar Studio", 2),
+            "amount": ("18,000 rupees", 2),
+            "sent_date": ("12 November 2026", 2),
+            "due_date": ("30 November 2026", 3),
+        }
+        for key, (value, turn) in expected.items():
+            field = result[key]
+            self.assertEqual(field["status"], "suggested", key)
+            self.assertEqual(field["value"], value)
+            self.assertEqual(field["candidates"][0]["turn"], turn)
+            self.assertEqual(field["question"], "")
+        self.assertIn("Northstar Studio", result["other_party"]["candidates"][0]["quote"])
+
+    def test_due_date_missing_after_two_statements(self):
+        result = form(
+            "My name is Asha Rao.",
+            "I sent the invoice to Northstar Studio on 12 November 2026 for 18,000 rupees.",
+        )
+        self.assertEqual(result["due_date"]["status"], "missing")
+        self.assertEqual(result["due_date"]["value"], "")
+        self.assertEqual(result["due_date"]["question"], "What was the payment due date?")
+
+
+class ConflictTests(unittest.TestCase):
+    def test_same_date_two_spellings_is_one_candidate(self):
+        result = form(
+            "Payment was due on 30 November 2026.",
+            "Payment was due on November 30th, 2026.",
+            "It was due by 30/11/2026.",
+        )
+        self.assertEqual(result["due_date"]["status"], "suggested")
+        self.assertEqual(values(result["due_date"]), [("30 November 2026", [1, 2, 3])])
+
+    def test_different_dates_conflict(self):
+        result = form("Payment was due on 30 November 2026.", "Payment was due on 5 December 2026.")
+        field = result["due_date"]
+        self.assertEqual(field["status"], "conflicting")
+        self.assertEqual(field["value"], "")
+        self.assertEqual([c["turn"] for c in field["candidates"]], [1, 2])
+        self.assertTrue(field["question"])
+
+    def test_same_amount_in_different_formats_is_one_candidate(self):
+        result = form(
+            "I sent the invoice for 18,000 rupees.",
+            "The total on it was INR 18,000.",
+            "It says Rs. 18000 at the bottom.",
+            "₹18,000.00 in total.",
+        )
+        self.assertEqual(result["amount"]["status"], "suggested")
+        self.assertEqual(result["amount"]["candidates"][0]["turns"], [1, 2, 3, 4])
+
+    def test_different_amounts_conflict(self):
+        result = form("The invoice was for 18,000 rupees.", "Actually the invoice was INR 20,000.")
+        self.assertEqual(result["amount"]["status"], "conflicting")
+
+    def test_name_case_does_not_create_a_conflict(self):
+        result = form("My name is Asha Rao.", "my name is asha rao")
+        self.assertEqual(result["client"]["status"], "suggested")
+
+
+class PartialPaymentTests(unittest.TestCase):
+    def test_partial_payment_alone_leaves_amount_blank(self):
+        for line in (
+            "They paid 5,000 rupees last week.",
+            "I received INR 5,000 from them.",
+            "They still owe me 13,000 rupees.",
+            "The balance of Rs 13,000 is unpaid.",
+            "5,000 rupees was paid in advance.",
+            "INR 13,000 is still pending.",
+        ):
+            with self.subTest(line=line):
+                field = form(line)["amount"]
+                self.assertEqual(field["status"], "missing")
+                self.assertEqual(field["value"], "")
+                self.assertEqual(len(field["hints"]), 1)
+                self.assertEqual(field["hints"][0]["turn"], 1)
+
+    def test_total_survives_a_partial_payment_in_the_same_statement(self):
+        field = form("The invoice was for 18,000 rupees and they paid 5,000 rupees.")["amount"]
+        self.assertEqual(field["status"], "suggested")
+        self.assertEqual(field["value"], "18,000 rupees")
+        self.assertEqual(len(field["hints"]), 1)
+
+    def test_no_payment_statement_keeps_the_total(self):
+        field = form("I received no payment for my invoice of 18,000 rupees.")["amount"]
+        self.assertEqual(field["value"], "18,000 rupees")
+
+
+class MissingDateTests(unittest.TestCase):
+    def test_date_without_year_is_a_hint_not_a_value(self):
+        field = form("Payment was due on 30 November.")["due_date"]
+        self.assertEqual(field["status"], "missing")
+        self.assertIn("not a full date", field["hints"][0]["text"])
+        self.assertTrue(field["question"])
+
+    def test_relative_dates_are_hints(self):
+        for line in ("I sent the invoice last week.", "It was due by the end of November."):
+            with self.subTest(line=line):
+                result = form(line)
+                key = "sent_date" if "sent" in line else "due_date"
+                self.assertEqual(result[key]["status"], "missing")
+                self.assertEqual(len(result[key]["hints"]), 1)
+
+    def test_impossible_date_is_a_hint(self):
+        field = form("Payment was due on 31 November 2026.")["due_date"]
+        self.assertEqual(field["status"], "missing")
+        self.assertIn("not a real calendar date", field["hints"][0]["text"])
+
+    def test_partial_then_full_date_resolves(self):
+        field = form("It was due on 30 November.", "Sorry, 30 November 2026, payment was due on 30 November 2026.")["due_date"]
+        self.assertEqual(field["status"], "suggested")
+        self.assertEqual(field["value"], "30 November 2026")
+
+    def test_parse_date_formats(self):
+        for text in ("2026-11-30", "30/11/2026", "30-11-2026", "30 Nov 2026", "30th of November, 2026",
+                     "Nov 30, 2026", "November 30th 2026"):
+            with self.subTest(text=text):
+                self.assertEqual(parse_date(text), "2026-11-30")
+        self.assertEqual(parse_date("15 Sept 2026"), "2026-09-15")
+        self.assertIsNone(parse_date("31/11/2026"))
+
+
+class FalsePositiveTests(unittest.TestCase):
+    def test_i_am_phrases_are_not_names(self):
+        result = form("I am still waiting for the money.", "I'm a freelance designer.", "I'm Not sure.")
+        self.assertEqual(result["client"]["status"], "missing")
+
+    def test_i_am_with_a_name(self):
+        self.assertEqual(form("Hi, I'm Asha Rao.")["client"]["value"], "Asha Rao")
+
+    def test_reminder_date_is_not_the_sent_date(self):
+        result = form("I sent a reminder on 1 December 2026.", "I sent them a follow-up email on 3 December 2026.")
+        self.assertEqual(result["sent_date"]["status"], "missing")
+
+    def test_due_date_in_a_sent_statement_is_not_the_sent_date(self):
+        result = form("I sent the invoice for 18,000 rupees and it was due on 30 November 2026.")
+        self.assertEqual(result["sent_date"]["status"], "missing")
+        self.assertEqual(result["due_date"]["value"], "30 November 2026")
+
+    def test_other_party_stops_before_trailing_words(self):
+        result = form("I sent the invoice to Northstar Studio by email on 12 November 2026.")
+        self.assertEqual(result["other_party"]["value"], "Northstar Studio")
+        self.assertEqual(result["sent_date"]["value"], "12 November 2026")
+
+
+if __name__ == "__main__":
+    unittest.main()
