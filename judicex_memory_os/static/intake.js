@@ -20,10 +20,14 @@ async function requestJson(url, options = {}) {
   if (response.headers.get("content-type")?.includes("application/json")) {
     const result = await response.json();
     if (response.ok) return result;
-    throw new Error(result.error || "The request failed.");
+    const failure = new Error(result.error || "The request failed.");
+    failure.status = response.status;
+    throw failure;
   }
   const error = new DOMParser().parseFromString(await response.text(), "text/html");
-  throw new Error(error.querySelector("p")?.textContent || "The request failed.");
+  const failure = new Error(error.querySelector("p")?.textContent || "The request failed.");
+  failure.status = response.status;
+  throw failure;
 }
 
 function roomRequest(body, suffix = "") {
@@ -140,6 +144,12 @@ async function poll() {
     }
   } catch (error) {
     status(error.message);
+    if (error.status === 404 && !lawyer) {
+      stopCall();
+      byId("consent").disabled = true;
+      status(error.message);
+      return;
+    }
   }
   if (!ended) pollTimer = setTimeout(poll, 900);
 }
@@ -251,9 +261,11 @@ if (lawyer) {
   byId("consent").addEventListener("change", updateClientActions);
   byId("upload").addEventListener("submit", async (event) => {
     event.preventDefault();
+    const selected = byId("file").files[0];
+    if (!selected) return status("Select a PDF, DOCX, text file, or image.");
     const form = new FormData();
     form.set("action", "upload");
-    form.set("file", byId("file").files[0]);
+    form.set("file", selected);
     const button = byId("upload").querySelector("button");
     button.disabled = true;
     try {
@@ -331,5 +343,6 @@ if (lawyer) {
   poll();
 } else {
   byId("upload").querySelector("button").disabled = true;
+  byId("consent").disabled = true;
   status("Open the consultation link sent by your lawyer.");
 }

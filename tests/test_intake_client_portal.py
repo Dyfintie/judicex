@@ -1,0 +1,171 @@
+import io
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from uuid import uuid4
+
+from judicex_memory_os.web_app import create_app
+
+
+class IntakeClientPortalTests(unittest.TestCase):
+    def _create_app_with_matter(self, folder: str):
+        app = create_app(db_path=Path(folder) / "demo.db")
+        lawyer = app.test_client()
+        client = app.test_client()
+        login = lawyer.post("/api/auth/login", json={"password": "demo-only"})
+        self.assertEqual(login.status_code, 200)
+        created = lawyer.post("/api/matters", json={"title": "Asha Rao — unpaid invoice"})
+        self.assertIn(created.status_code, (200, 201))
+        matter_id = created.json["matter"]["id"]
+        return app, lawyer, client, matter_id
+
+    def test_client_invite_isolation_and_auth_boundary(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
+        ):
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+
+            # Unauthenticated client cannot open lawyer pages or create rooms.
+            self.assertEqual(client.post("/api/intake/rooms", json={"matter_id": matter_id}).status_code, 401)
+            self.assertIn(b"Local password", client.get("/intake").data)
+
+            # Invalid matter cannot create a room.
+            self.assertEqual(lawyer.post("/api/intake/rooms", json={"matter_id": "matter:missing"}).status_code, 404)
+
+            invitation = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            room_id = invitation["id"]
+            guest_room = f"/api/intake/client/{room_id}"
+            headers = {"Authorization": f"Bearer {invitation['invite']}"}
+
+            # Client portal page opens without lawyer login and includes consent & upload controls.
+            portal_html = client.get("/intake/client")
+            self.assertEqual(portal_html.status_code, 200)
+            self.assertIn(b'id="consent"', portal_html.data)
+            self.assertIn(b'id="upload"', portal_html.data)
+
+            # Missing, malformed, or wrong invite tokens are rejected.
+            self.assertEqual(client.get(guest_room).status_code, 404)
+            self.assertEqual(client.get(guest_room, headers={"Authorization": "Bearer wrong-token"}).status_code, 404)
+            malformed = client.get(guest_room, headers={"Authorization": "Bearer inválid"})
+            self.assertEqual(malformed.status_code, 404)
+            self.assertEqual(client.get("/api/intake/client/nonexistent", headers=headers).status_code, 404)
+
+            # Valid invite token grants access to client room state without exposing lawyer-only fields.
+            guest_state = client.get(guest_room, headers=headers)
+            self.assertEqual(guest_state.status_code, 200)
+            self.assertEqual(guest_state.json["files"], [])
+            self.assertNotIn("turns", guest_state.json)
+
+    def test_client_consent_enforced_for_share_and_transcribe(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
+        ):
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            invitation = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            guest_room = f"/api/intake/client/{invitation['id']}"
+            headers = {"Authorization": f"Bearer {invitation['invite']}"}
+
+            no_consent_turn = client.post(
+                guest_room,
+                headers=headers,
+                json={"action": "turn", "consent": False, "text": "My name is Asha Rao.", "id": str(uuid4())},
+            )
+            self.assertEqual(no_consent_turn.status_code, 400)
+
+            no_consent_transcribe = client.post(
+                f"{guest_room}/transcribe",
+                headers=headers,
+                data={"consent": "no", "audio": (io.BytesIO(b"fake-audio"), "turn.webm")},
+            )
+            self.assertEqual(no_consent_transcribe.status_code, 400)
+
+    def test_client_upload_validation_and_lawyer_sees_invoice(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
+        ):
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            invitation = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            room_id = invitation["id"]
+            lawyer_room = f"/api/intake/rooms/{room_id}"
+            guest_room = f"/api/intake/client/{room_id}"
+            headers = {"Authorization": f"Bearer {invitation['invite']}"}
+
+            # Reject unsupported extensions and empty files.
+            bad_ext = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(b"MZ"), "payload.exe")},
+            )
+            self.assertEqual(bad_ext.status_code, 400)
+
+            empty_file = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(b""), "empty.txt")},
+            )
+            self.assertEqual(empty_file.status_code, 400)
+
+            # Client uploads the sample invoice before joining video or checking statement consent.
+            invoice_bytes = (
+                b"FICTIONAL DEMO INVOICE\n"
+                b"Invoice INV-DEMO-041\n"
+                b"Issued by Asha Rao to Northstar Studio\n"
+                b"Amount: INR 18,000\n"
+            )
+            uploaded = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(invoice_bytes), "dti_invoice.txt")},
+            )
+            self.assertEqual(uploaded.status_code, 200)
+
+            # Lawyer sees the uploaded filename in the live intake room state.
+            room_state = lawyer.get(lawyer_room)
+            self.assertEqual(room_state.status_code, 200)
+            self.assertEqual(room_state.json["files"], ["dti_invoice.txt"])
+
+            # Lawyer sees and can open/download the invoice inside the same matter.
+            matter_docs = lawyer.get(f"/api/matters/{matter_id}/documents")
+            self.assertEqual(matter_docs.status_code, 200)
+            docs = matter_docs.json["documents"]
+            self.assertEqual(len(docs), 1)
+            invoice_doc = docs[0]
+            self.assertEqual(invoice_doc["title"], "dti_invoice")
+            self.assertEqual(invoice_doc["metadata"]["uploaded_filename"], "dti_invoice.txt")
+            self.assertEqual(invoice_doc["metadata"]["intake_room"], room_id)
+
+            preview = lawyer.get(f"/api/matter-documents/{invoice_doc['id']}/preview")
+            self.assertEqual(preview.status_code, 200)
+            self.assertIn("INV-DEMO-041", preview.json["document"]["content"])
+
+            with lawyer.get(f"/api/matter-documents/{invoice_doc['id']}/download") as downloaded:
+                self.assertEqual(downloaded.status_code, 200)
+                self.assertIn(b"INR 18,000", downloaded.data)
+
+            # Upload cap (10 files) and post-end lock are enforced.
+            for idx in range(2, 11):
+                extra = client.post(
+                    guest_room,
+                    headers=headers,
+                    data={"action": "upload", "file": (io.BytesIO(b"note"), f"note_{idx}.txt")},
+                )
+                self.assertEqual(extra.status_code, 200)
+            eleventh = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(b"note"), "note_11.txt")},
+            )
+            self.assertEqual(eleventh.status_code, 409)
+
+            self.assertEqual(lawyer.post(lawyer_room, json={"action": "end"}).status_code, 200)
+            after_end = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(b"late"), "late.txt")},
+            )
+            self.assertEqual(after_end.status_code, 409)
+
+
+if __name__ == "__main__":
+    unittest.main()

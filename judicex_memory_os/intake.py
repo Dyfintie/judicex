@@ -8,7 +8,7 @@ import tempfile
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
-from secrets import token_urlsafe
+from secrets import compare_digest, token_urlsafe
 from threading import Lock
 from time import monotonic
 
@@ -73,8 +73,11 @@ def register_intake(app, store):
         room = rooms.get(room_id)
         if room is None or room["expires"] <= monotonic():
             abort(404, "Intake room expired or was not found.")
-        if role == "client" and request.headers.get("Authorization") != f"Bearer {room['invite']}":
-            abort(404, "Intake room expired or was not found.")
+        if role == "client":
+            expected = f"Bearer {room['invite']}".encode("ascii")
+            provided = request.headers.get("Authorization", "").encode("utf-8")
+            if not compare_digest(provided, expected):
+                abort(404, "Intake room expired or was not found.")
         return room
 
     @app.get("/intake")
@@ -143,7 +146,7 @@ def register_intake(app, store):
                 room[signal] = {"type": signal, "sdp": sdp}
             elif action == "upload" and role == "client":
                 upload = request.files.get("file")
-                filename = Path(upload.filename or "").name if upload else ""
+                filename = Path((upload.filename or "").replace("\\", "/")).name if upload else ""
                 if Path(filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
                     abort(400, "Choose a PDF, DOCX, TXT, PNG or JPEG file.")
                 if len(room["files"]) >= 10:
