@@ -366,6 +366,7 @@ button.transcript-toggle { min-height: 28px; padding: 4px 9px; font-size: .72rem
   .workspace { padding: 12px 10px calc(18px + env(safe-area-inset-bottom, 0px)); }
   .workspace-heading { flex-direction: column; align-items: stretch; }
   .meeting-setup { width: 100%; max-width: none; }
+  .new-matter-form { grid-template-columns: minmax(0, 1fr); }
   .video-backdrop { min-height: 205px; }
   .self-view { width: clamp(84px, 26%, 126px); right: 9px; top: 9px; }
   .self-media-state { display: none; }
