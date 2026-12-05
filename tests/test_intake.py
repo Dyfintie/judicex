@@ -60,6 +60,10 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(form["due_date"]["value"], "")
             self.assertEqual([c["turn"] for c in form["due_date"]["candidates"]], [2, 4])
 
+            self.assertEqual(share("They already paid 5,000 rupees.").status_code, 200)
+            form = lawyer.get(lawyer_room).json["form"]
+            self.assertEqual(form["amount"]["status"], "missing")
+            self.assertEqual(form["amount"]["hints"][0]["turn"], 5)
             fields = {key: item["value"] for key, item in form.items()}
             fields["due_date"] = "30 November 2026"
             reviewed = {"action": "save", "fields": fields}

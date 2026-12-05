@@ -69,11 +69,15 @@ function updateForm(state) {
     }
     const { input, evidence } = formInputs.get(key);
     if (!input.dataset.edited && input !== document.activeElement) input.value = field.value;
-    const citations = field.candidates.map(({ value, turn }) => `${value} (statement ${turn})`);
+    const citations = field.candidates.map(({ value, turns, quote }) => {
+      const source = turns.length === 1 ? "statement" : "statements";
+      return `${value} (${source} ${turns.join(", ")}): “${quote}”`;
+    });
+    const hints = field.hints.map(({ turn, text }) => `Statement ${turn}: ${text}`);
     const prompt = citations.length > 1
       ? "The statements disagree. Check the source and enter the confirmed value."
       : field.question;
-    evidence.textContent = [citations.join(" · "), prompt].filter(Boolean).join(" — ");
+    evidence.textContent = [citations.join(" · "), prompt, ...hints].filter(Boolean).join(" — ");
   }
   if (state.saved) {
     byId("saved").href = `/api/matter-documents/${encodeURIComponent(state.saved)}/download`;

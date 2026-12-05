@@ -5,7 +5,6 @@ from __future__ import annotations
 import io
 import re
 import tempfile
-from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
@@ -14,48 +13,7 @@ from time import monotonic
 
 from flask import abort, jsonify, render_template, request
 
-
-DATE = r"(?:\d{4}-\d{2}-\d{2}|[A-Za-z]+ \d{1,2}(?:st|nd|rd|th)?,? \d{4}|\d{1,2}(?:st|nd|rd|th)? [A-Za-z]+ \d{4})"
-
-
-FIELDS = {
-    "client": ("Client name", r"(?:my name is|i am|i'm) ([A-Za-z][\w'’ -]{1,59}?)(?=\s+(?:and|from)\b|[.,!?]|$)", "What is your full name?"),
-    "other_party": ("Other party", r"(?:sent (?:the|an|my) invoice to|invoiced|the (?:client|customer|company) is) ([A-Za-z][\w&'’ -]{1,75}?)(?=\s+(?:for|on|and)\b|[.,!?]|$)", "Who did you invoice?"),
-    "amount": ("Invoice amount", r"((?:INR|USD|EUR|GBP|₹|\$|€|£)\s?\d[\d,]*(?:\.\d{1,2})?|\d[\d,]*(?:\.\d{1,2})?\s+(?:rupees|dollars|euros|pounds)\b)", "What amount and currency are on the invoice?"),
-    "sent_date": ("Invoice sent on", rf"(?:sent|issued)\b[^.!?]{{0,90}}?\bon ({DATE})\b", "On what date did you send the invoice?"),
-    "due_date": ("Payment due on", rf"(?:payment was due|due date was|due) (?:on )?({DATE})\b", "What was the payment due date?"),
-}
-
-
-def date_key(value):
-    clean = re.sub(r"(?<=\d)(?:st|nd|rd|th)\b", "", value, flags=re.IGNORECASE).replace(",", "")
-    for fmt in ("%Y-%m-%d", "%d %B %Y", "%B %d %Y", "%d %b %Y", "%b %d %Y"):
-        try:
-            return datetime.strptime(clean, fmt).date().isoformat()
-        except ValueError:
-            continue
-    return None
-
-
-def suggestions(turns):
-    """Keep distinct candidates and their source turns for lawyer review."""
-    form = {}
-    for key, (label, pattern, question) in FIELDS.items():
-        candidates = {}
-        for index, turn in enumerate(turns, 1):
-            for match in re.finditer(pattern, turn["text"], re.IGNORECASE):
-                value = match[1].strip().rstrip(",").strip()
-                identity = date_key(value) if key.endswith("_date") else value.casefold()
-                if identity is not None:
-                    candidates.setdefault(identity, {"value": value, "turn": index})
-        values = list(candidates.values())
-        form[key] = {
-            "label": label,
-            "value": values[0]["value"] if len(values) == 1 else "",
-            "candidates": values,
-            "question": question if len(values) != 1 else "",
-        }
-    return form
+from .intake_extraction import FIELDS, suggestions
 
 
 @lru_cache(maxsize=1)
