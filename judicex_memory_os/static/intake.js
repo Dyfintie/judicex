@@ -34,6 +34,36 @@ let copilotBusy = false;
 let syncRoomMatter;
 let restoreSavedDraft;
 let previewRequest;
+let activeLawyerPane = "review";
+let copilotUnread = 0;
+let clientShared = false;
+
+function setLawyerPane(pane) {
+  if (!lawyer) return;
+  activeLawyerPane = pane === "copilot" ? "copilot" : "review";
+  const reviewTab = byId("tab-review");
+  const copilotTab = byId("tab-copilot");
+  const reviewPane = byId("lawyer-pane-review");
+  const copilotPane = byId("lawyer-pane-copilot");
+  if (!reviewTab || !copilotTab || !reviewPane || !copilotPane) return;
+  const isCopilot = activeLawyerPane === "copilot";
+  reviewTab.setAttribute("aria-selected", String(!isCopilot));
+  copilotTab.setAttribute("aria-selected", String(isCopilot));
+  reviewTab.tabIndex = isCopilot ? -1 : 0;
+  copilotTab.tabIndex = isCopilot ? 0 : -1;
+  reviewPane.hidden = isCopilot;
+  copilotPane.hidden = !isCopilot;
+  if (isCopilot) {
+    copilotUnread = 0;
+    const badge = byId("copilot-count");
+    if (badge) {
+      badge.hidden = true;
+      badge.textContent = "0";
+    }
+    const scroll = copilotPane.closest(".panel-scroll");
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  }
+}
 
 async function requestJson(url, options = {}) {
   return readJsonResponse(await fetch(url, { cache: "no-store", ...options }));
@@ -333,6 +363,17 @@ function updateCopilotControls() {
   for (const control of document.querySelectorAll("#copilot-send, #copilot-query, [data-query]")) {
     control.disabled = disabled;
   }
+  const emptyNote = byId("copilot-empty-note");
+  const statusEl = byId("copilot-status");
+  if (!room) {
+    if (emptyNote) emptyNote.textContent = "Create an invitation and connect with the client to start using Copilot.";
+  } else if (!copilotAvailable) {
+    if (emptyNote) emptyNote.textContent = "Copilot requires a configured local or hosted intake model. Rule-based intake review remains active.";
+    if (statusEl && !statusEl.textContent) statusEl.textContent = "Copilot unavailable (no intake model configured).";
+  } else {
+    if (emptyNote) emptyNote.textContent = "Ask about uploaded files, transcript statements, or inconsistencies.";
+    if (statusEl && statusEl.textContent === "Copilot unavailable (no intake model configured).") statusEl.textContent = "";
+  }
 }
 
 async function readCopilotStream(response, onEvent) {
@@ -369,6 +410,9 @@ async function readCopilotStream(response, onEvent) {
 
 async function askCopilot(question) {
   if (!question || copilotBusy || !copilotAvailable) return;
+  setLawyerPane("copilot");
+  const empty = byId("copilot-empty");
+  if (empty) empty.hidden = true;
   const log = byId("copilot-log");
   const prompt = document.createElement("p");
   prompt.className = "copilot-question";
@@ -436,6 +480,14 @@ async function askCopilot(question) {
     if (citations.childElementCount) log.append(citations);
     scroll.scrollTop = scroll.scrollHeight;
     byId("copilot-status").textContent = "";
+    if (activeLawyerPane !== "copilot") {
+      copilotUnread++;
+      const badge = byId("copilot-count");
+      if (badge) {
+        badge.textContent = String(copilotUnread);
+        badge.hidden = false;
+      }
+    }
   } catch (error) {
     activity.dataset.state = "error";
     summary.textContent = answer.hidden ? "Copilot could not answer" : "Answer incomplete";
@@ -460,15 +512,39 @@ for (const shortcut of document.querySelectorAll("[data-query]")) {
   shortcut.addEventListener("click", () => { void askCopilot(shortcut.dataset.query); });
 }
 
+function setStageBadge(stateName, label) {
+  const badge = byId("stage-badge");
+  if (!badge) return;
+  badge.dataset.state = stateName;
+  badge.textContent = label;
+}
+
+function updateClientSteps(state) {
+  if (lawyer || !byId("client-steps")) return;
+  const hasFiles = Boolean(state?.files?.length);
+  const inCall = peer?.connectionState === "connected";
+  clientShared ||= Boolean(state?.captions?.some(({ speaker }) => speaker === "client"));
+  const stepUpload = byId("step-upload");
+  const stepCall = byId("step-call");
+  const stepShare = byId("step-share");
+  if (stepUpload) stepUpload.dataset.step = hasFiles ? "done" : "active";
+  if (stepCall) stepCall.dataset.step = state?.ended ? "done" : inCall ? "done" : hasFiles || state?.offer ? "active" : "pending";
+  if (stepShare) stepShare.dataset.step = clientShared ? "done" : inCall ? "active" : "pending";
+}
+
 function stopCall() {
   if (ended) return;
   ended = true;
   releaseMedia();
+  setStageBadge("ended", "Ended");
   if (lawyer) {
     byId("save").disabled = false;
   } else {
-    byId("upload").querySelector("button").disabled = true;
+    (byId("upload-submit") || byId("upload").querySelector("button")).disabled = true;
+    byId("file").disabled = true;
     byId("consent").disabled = true;
+    if (byId("upload-retry")) byId("upload-retry").hidden = true;
+    updateClientSteps({ files: new Array(byId("files")?.childElementCount || 0), ended: true });
   }
   byId("join").disabled = true;
   byId("end").disabled = true;
@@ -563,6 +639,8 @@ async function finishCaptions() {
   }
 }
 
+let transcriptAutoFollow = true;
+
 function updateCaptions(state) {
   if (!byId("live-captions") || !state.caption_consent) return;
   const consent = byId("live-consent");
@@ -574,34 +652,84 @@ function updateCaptions(state) {
     ? "Both participants must consent. Audio is transcribed on the demo server. Transcript text goes to the configured model, which may be hosted elsewhere."
     : "Both participants must consent. Transcription and form suggestions run on the demo server.";
   const captions = byId("captions");
+  const jumpBtn = byId("captions-jump");
+  const countBadge = byId("transcript-count");
+  if (countBadge) {
+    countBadge.hidden = !state.captions.length;
+    countBadge.textContent = String(state.captions.length);
+  }
   if (captions.childElementCount !== state.captions.length) {
-    const followLatest = captions.scrollHeight - captions.clientHeight - captions.scrollTop < 30;
-    captions.append(...state.captions.slice(captions.childElementCount).map(({ speaker, text }) => {
+    captions.append(...state.captions.slice(captions.childElementCount).map(({ speaker, text, received_at }) => {
       const line = document.createElement("li");
-      const label = document.createElement("strong");
-      label.textContent = speaker === "lawyer" ? "Lawyer: " : "Client: ";
-      line.append(label, document.createTextNode(text));
+      const label = document.createElement("span");
+      label.className = "caption-speaker";
+      label.dataset.speaker = speaker === "lawyer" ? "lawyer" : "client";
+      label.textContent = speaker === "lawyer" ? "Lawyer" : "Client";
+      line.append(label, " ");
+      if (Number.isFinite(received_at)) {
+        const clock = new Date(received_at * 1000);
+        const time = document.createElement("time");
+        time.className = "caption-time";
+        time.dateTime = clock.toISOString();
+        time.textContent = clock.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+        line.append(time, " ");
+      }
+      line.append(text);
       return line;
     }));
-    if (followLatest) captions.scrollTop = captions.scrollHeight;
+    if (transcriptAutoFollow) {
+      captions.scrollTop = captions.scrollHeight;
+      if (jumpBtn) jumpBtn.hidden = true;
+    } else if (jumpBtn) {
+      jumpBtn.hidden = false;
+    }
   }
   if (byId("file-privacy")) byId("file-privacy").hidden = !state.agent_configured;
+  const captionStatus = byId("caption-status");
+  if (captionStatus) captionStatus.dataset.error = captionFailure ? "true" : "false";
   if (state.ended) {
-    byId("caption-status").textContent = "The live transcript has ended.";
+    captionStatus.textContent = "The live transcript has ended.";
   } else if (state.ending) {
+    captionStatus.textContent = "Finishing the live transcript…";
     void finishCaptions();
   } else if (!captionsAllowed) {
     stopCaptions();
-    byId("caption-status").textContent = captionFailure || "Waiting for both participants to agree to transcription.";
+    captionStatus.textContent = captionFailure || "Waiting for both participants to agree to transcription.";
   } else {
     const connected = peer?.connectionState === "connected";
     if (connected && captionContext && stream && !captionNode) {
       void startCaptions(captionContext, stream);
     }
-    byId("caption-status").textContent = captionFailure || (captionNode ? "Live transcription is on."
+    captionStatus.textContent = captionFailure || (captionNode ? "Live transcription is on."
       : connected ? "Starting live transcription…" : "Transcription will start when the call connects.");
   }
 }
+
+byId("captions")?.addEventListener("scroll", () => {
+  const captions = byId("captions");
+  if (!captions.clientHeight) return;
+  const nearBottom = captions.scrollHeight - captions.clientHeight - captions.scrollTop < 28;
+  transcriptAutoFollow = nearBottom;
+  if (nearBottom && byId("captions-jump")) byId("captions-jump").hidden = true;
+});
+
+byId("captions-jump")?.addEventListener("click", () => {
+  const captions = byId("captions");
+  if (!captions) return;
+  transcriptAutoFollow = true;
+  captions.scrollTop = captions.scrollHeight;
+  byId("captions-jump").hidden = true;
+});
+
+byId("transcript-toggle")?.addEventListener("click", () => {
+  const panel = byId("transcript-panel");
+  const toggle = byId("transcript-toggle");
+  if (!panel || !toggle) return;
+  const collapsed = panel.classList.toggle("is-collapsed");
+  toggle.textContent = collapsed ? "Show" : "Hide";
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  if (!collapsed && transcriptAutoFollow) byId("captions").scrollTop = byId("captions").scrollHeight;
+});
 
 byId("live-consent")?.addEventListener("change", async (event) => {
   const enabled = event.target.checked;
@@ -632,10 +760,21 @@ function updateClientActions() {
 function updateMediaControls() {
   const mic = stream?.getAudioTracks()[0];
   const camera = stream?.getVideoTracks()[0];
-  byId("mic").disabled = mic?.readyState !== "live" || recorder?.state === "recording";
-  byId("camera").disabled = camera?.readyState !== "live";
+  const micLive = mic?.readyState === "live";
+  const camLive = camera?.readyState === "live";
+  const micMuted = Boolean(mic && !mic.enabled);
+  const camOff = Boolean(camera && !camera.enabled);
+  byId("mic").disabled = !micLive || recorder?.state === "recording";
+  byId("camera").disabled = !camLive;
   byId("mic").textContent = !mic || mic.enabled ? "Mute mic" : "Unmute mic";
   byId("camera").textContent = !camera || camera.enabled ? "Turn camera off" : "Turn camera on";
+  byId("mic").setAttribute("aria-pressed", String(micMuted));
+  byId("camera").setAttribute("aria-pressed", String(camOff));
+  const mediaState = byId("self-media-state");
+  if (mediaState) {
+    mediaState.textContent = !micLive && !camLive ? ""
+      : `${micMuted ? "Mic muted" : "Mic on"} · ${camOff ? "Cam off" : "Cam on"}`;
+  }
   if (!lawyer) updateClientActions();
 }
 
@@ -728,6 +867,11 @@ async function poll() {
     rtcConfig = state.rtc_config || {};
     list("files", lawyer ? state.uploads : state.files);
     if (byId("no-files")) byId("no-files").hidden = state.files.length > 0;
+    if (byId("shared-files-count")) {
+      byId("shared-files-count").hidden = !state.files.length;
+      byId("shared-files-count").textContent = String(state.files.length);
+    }
+    updateClientSteps(state);
     if (lawyer) {
       syncRoomMatter?.(state.matter);
       updateForm(state);
@@ -750,6 +894,12 @@ async function poll() {
         : "Video restarted. Rejoin once the lawyer is ready.");
     }
     callAttempt = attempt;
+    if (!peer) {
+      const canJoin = !lawyer && state.offer && !state.answer && !mediaFailed;
+      setStageBadge("waiting", mediaFailed ? "Disconnected" : canJoin ? "Lawyer ready" : "Waiting");
+      const waitText = byId("stage-waiting-text");
+      if (waitText) waitText.textContent = canJoin ? "Your lawyer is ready to join." : "Waiting to connect.";
+    }
     updateCaptions(state);
     if (reconnect) {
       reconnect.hidden = callAttempt === null;
@@ -814,11 +964,18 @@ byId("join").addEventListener("click", async () => {
     };
     connection.onconnectionstatechange = () => {
       if (peer !== connection || ended) return;
-      if (connection.connectionState === "connected") status("Video call connected.");
-      if (connection.connectionState === "disconnected") status("Video connection interrupted.");
+      if (connection.connectionState === "connected") {
+        setStageBadge("live", "Live");
+        status("Video call connected.");
+      }
+      if (connection.connectionState === "disconnected") {
+        setStageBadge("waiting", "Reconnecting");
+        status("Video connection interrupted.");
+      }
       if (connection.connectionState === "failed") {
         mediaFailed = true;
         releaseMedia();
+        setStageBadge("waiting", "Disconnected");
         status(callAttempt !== null && reconnect
           ? "Video connection failed. Select Reconnect video to reuse this invitation."
           : "Video connection failed. End the call and create a new invitation to reconnect.");
@@ -827,6 +984,7 @@ byId("join").addEventListener("click", async () => {
     };
 
     if (lawyer) {
+      setStageBadge("waiting", "Calling");
       await sendDescription(connection, "offer", attempt);
       if (!ended && peer === connection) status("Waiting for the client to join.");
     } else {
@@ -836,6 +994,7 @@ byId("join").addEventListener("click", async () => {
         await poll();
         return;
       }
+      setStageBadge("waiting", "Connecting");
       await connection.setRemoteDescription(state.offer);
       await sendDescription(connection, "answer", attempt);
       if (!ended && peer === connection && connection.connectionState !== "connected") {
@@ -897,6 +1056,67 @@ if (lawyer) {
     feedback.textContent = message;
     feedback.dataset.error = String(error);
   }
+
+  byId("tab-review")?.addEventListener("click", () => setLawyerPane("review"));
+  byId("tab-copilot")?.addEventListener("click", () => setLawyerPane("copilot"));
+  document.querySelector(".panel-tabs")?.addEventListener("keydown", (event) => {
+    const next = {
+      ArrowLeft: activeLawyerPane === "review" ? "copilot" : "review",
+      ArrowRight: activeLawyerPane === "review" ? "copilot" : "review",
+      Home: "review",
+      End: "copilot",
+    }[event.key];
+    if (!next) return;
+    event.preventDefault();
+    setLawyerPane(next);
+    byId(`tab-${next}`).focus();
+  });
+  byId("copilot-query")?.addEventListener("focus", () => {
+    setLawyerPane("copilot");
+  });
+  const grid = document.querySelector(".workspace-grid");
+  const panel = byId("lawyer-side-panel");
+  const expandBtn = byId("panel-expand");
+  const collapseBtn = byId("panel-collapse");
+  const reopenBtn = byId("panel-reopen");
+  const mobileLayout = window.matchMedia("(max-width: 760px)");
+  let panelCollapsed = false;
+  expandBtn?.addEventListener("click", () => {
+    if (!grid) return;
+    const expanded = grid.classList.toggle("is-panel-expanded");
+    expandBtn.setAttribute("aria-pressed", String(expanded));
+    expandBtn.textContent = expanded ? "Compact" : "Expand";
+  });
+  function setPanelCollapsed(collapsed) {
+    if (!grid || !panel) return;
+    panelCollapsed = collapsed;
+    const isMobile = mobileLayout.matches;
+    if (isMobile) {
+      panel.classList.toggle("is-mobile-collapsed", collapsed);
+      grid.classList.remove("is-panel-collapsed");
+      if (reopenBtn) reopenBtn.hidden = true;
+      collapseBtn.textContent = collapsed ? "Show" : "Hide";
+      collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    } else {
+      panel.classList.remove("is-mobile-collapsed");
+      grid.classList.toggle("is-panel-collapsed", collapsed);
+      if (reopenBtn) {
+        reopenBtn.hidden = !collapsed;
+        reopenBtn.setAttribute("aria-expanded", String(!collapsed));
+      }
+      collapseBtn.textContent = "Hide";
+      collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    }
+  }
+  collapseBtn?.addEventListener("click", () => {
+    setPanelCollapsed(!panelCollapsed);
+    if (panelCollapsed && !mobileLayout.matches) reopenBtn?.focus();
+  });
+  reopenBtn?.addEventListener("click", () => {
+    setPanelCollapsed(false);
+    collapseBtn?.focus();
+  });
+  mobileLayout.addEventListener("change", () => setPanelCollapsed(panelCollapsed));
 
   function updateMatterLink() {
     const matterId = matterSelect.value;
@@ -1073,15 +1293,148 @@ if (lawyer) {
     }
   });
 } else if (room && invite) {
-  byId("consent").addEventListener("change", updateClientActions);
+  byId("consent").addEventListener("change", () => {
+    updateClientActions();
+    updateClientSteps({ files: new Array(byId("files")?.childElementCount || 0), ended });
+  });
   const dropzone = byId("dropzone");
   const file = byId("file");
   const fileLabel = dropzone?.querySelector("label");
   const defaultFileLabel = fileLabel?.textContent;
-  function showSelectedFile() {
-    if (fileLabel) fileLabel.textContent = file.files[0]?.name || defaultFileLabel;
+  const selectedInfo = byId("selected-file-info");
+  const selectedMeta = byId("selected-file-meta");
+  const clearBtn = byId("clear-selected-file");
+  const progressWrap = byId("upload-progress-wrap");
+  const progressBar = byId("upload-progress");
+  const progressText = byId("upload-progress-text");
+  const uploadFeedback = byId("upload-feedback");
+  const retryBtn = byId("upload-retry");
+  let lastFailedFile = null;
+  let uploading = false;
+
+  function formatBytes(bytes) {
+    if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   }
-  file.addEventListener("change", showSelectedFile);
+
+  function setUploadFeedback(text, isError = false) {
+    if (!uploadFeedback) return;
+    uploadFeedback.textContent = text || "";
+    uploadFeedback.dataset.error = isError ? "true" : "false";
+  }
+
+  function showSelectedFile() {
+    const selected = file.files[0];
+    if (fileLabel) fileLabel.textContent = selected?.name || defaultFileLabel;
+    if (selectedInfo && selectedMeta) {
+      selectedInfo.hidden = !selected;
+      if (selected) {
+        selectedMeta.textContent = `${selected.name} · ${formatBytes(selected.size)}`;
+        setUploadFeedback("");
+        if (retryBtn) retryBtn.hidden = true;
+      }
+    }
+  }
+
+  function uploadFileWithProgress(selected) {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      form.set("action", "upload");
+      form.set("file", selected);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `/api/intake/client/${encodeURIComponent(room)}`);
+      xhr.setRequestHeader("Authorization", `Bearer ${invite}`);
+      xhr.timeout = 120000;
+      xhr.upload.addEventListener("progress", (event) => {
+        if (!progressBar || !progressText || !event.lengthComputable) return;
+        const pct = Math.min(100, Math.round((event.loaded / event.total) * 100));
+        progressBar.value = pct;
+        progressText.textContent = `${pct}%`;
+      });
+      xhr.addEventListener("load", () => {
+        if (!xhr.status) {
+          reject(new Error("The upload response was unavailable. Try again."));
+          return;
+        }
+        const response = new Response(xhr.responseText || null, {
+          status: xhr.status,
+          headers: { "Content-Type": xhr.getResponseHeader("content-type") || "text/plain" },
+        });
+        readJsonResponse(response).then((result) => {
+          if (result?.ok) resolve();
+          else reject(new Error("The server did not confirm the upload. Try again."));
+        }, reject);
+      });
+      xhr.addEventListener("error", () => reject(new Error("Network error while uploading. Check your connection and retry.")));
+      xhr.addEventListener("timeout", () => reject(new Error("The upload timed out. Try again.")));
+      xhr.addEventListener("abort", () => reject(new Error("The upload was interrupted.")));
+      xhr.send(form);
+    });
+  }
+
+  async function performUpload(selected) {
+    if (uploading || ended) return;
+    if (!selected) {
+      setUploadFeedback("Select a PDF, DOCX, TXT, PNG, or JPEG file.", true);
+      return status("Select a PDF, DOCX, text file, or image.");
+    }
+    const button = byId("upload-submit") || byId("upload").querySelector("button");
+    uploading = true;
+    button.disabled = true;
+    file.disabled = true;
+    if (clearBtn) clearBtn.disabled = true;
+    if (retryBtn) retryBtn.hidden = true;
+    if (progressWrap && progressBar && progressText) {
+      progressWrap.hidden = false;
+      progressBar.value = 0;
+      progressText.textContent = "0%";
+    }
+    setUploadFeedback(`Uploading ${selected.name}…`);
+    try {
+      await uploadFileWithProgress(selected);
+      if (progressBar && progressText) {
+        progressBar.value = 100;
+        progressText.textContent = "100%";
+      }
+      lastFailedFile = null;
+      byId("upload").reset();
+      showSelectedFile();
+      setUploadFeedback(`✓ ${selected.name} shared with your lawyer.`);
+      if (!ended) {
+        status("File added to the lawyer’s matter.");
+        await poll();
+      }
+    } catch (error) {
+      lastFailedFile = selected;
+      if (retryBtn) retryBtn.hidden = ended;
+      setUploadFeedback(error.message, true);
+      if (!ended) status(error.message);
+    } finally {
+      uploading = false;
+      button.disabled = ended;
+      file.disabled = ended;
+      if (clearBtn) clearBtn.disabled = ended;
+    }
+  }
+
+  file.addEventListener("change", () => {
+    lastFailedFile = null;
+    if (progressWrap) progressWrap.hidden = true;
+    showSelectedFile();
+  });
+  clearBtn?.addEventListener("click", () => {
+    byId("upload").reset();
+    lastFailedFile = null;
+    if (retryBtn) retryBtn.hidden = true;
+    if (progressWrap) progressWrap.hidden = true;
+    showSelectedFile();
+    setUploadFeedback("");
+  });
+  retryBtn?.addEventListener("click", () => {
+    if (lastFailedFile && !ended) void performUpload(lastFailedFile);
+  });
   dropzone?.addEventListener("dragover", (event) => {
     event.preventDefault();
     dropzone.classList.add("is-dragging");
@@ -1090,32 +1443,18 @@ if (lawyer) {
   dropzone?.addEventListener("drop", (event) => {
     event.preventDefault();
     dropzone.classList.remove("is-dragging");
+    if (uploading || ended) return;
     if (event.dataTransfer.files.length !== 1) {
+      setUploadFeedback("Drop one file at a time.", true);
       status("Choose one file at a time.");
       return;
     }
     file.files = event.dataTransfer.files;
-    showSelectedFile();
+    file.dispatchEvent(new Event("change"));
   });
   byId("upload").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const selected = byId("file").files[0];
-    if (!selected) return status("Select a PDF, DOCX, text file, or image.");
-    const form = new FormData();
-    form.set("action", "upload");
-    form.set("file", selected);
-    const button = byId("upload").querySelector("button");
-    button.disabled = true;
-    try {
-      await roomRequest(form);
-      byId("upload").reset();
-      showSelectedFile();
-      status("File added to the lawyer’s matter.");
-    } catch (error) {
-      status(error.message);
-    } finally {
-      button.disabled = ended;
-    }
+    await performUpload(byId("file").files[0]);
   });
   byId("share").addEventListener("click", async () => {
     const box = byId("turn");
@@ -1128,6 +1467,8 @@ if (lawyer) {
       await roomRequest({ action: "turn", ...sharedTurn, consent: byId("consent").checked });
       box.value = "";
       sharedTurn = null;
+      clientShared = true;
+      updateClientSteps({ files: new Array(byId("files").childElementCount), ended });
       status("Statement shared with your lawyer.");
     } catch (error) {
       status(error.message);

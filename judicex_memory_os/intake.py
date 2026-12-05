@@ -12,10 +12,11 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from functools import lru_cache
+from hashlib import sha256
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from threading import Lock
-from time import monotonic
+from time import monotonic, time
 from zipfile import BadZipFile
 
 from flask import Response, abort, jsonify, render_template, request
@@ -199,7 +200,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             invite = token_urlsafe(24)
             rooms[room_id] = {
                 "matter_id": matter_id, "matter": matter_info, "invite": invite, "expires": now + 7200,
-                "turns": [], "uploads": [], "offer": None, "answer": None,
+                "turns": [], "uploads": [], "upload_fingerprints": set(), "offer": None, "answer": None,
                 "call_attempt": 1, "ended": False, "saved": None,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
                 "caption_jobs": set(), "caption_pending": deque(), "closing_at": None, "caption_finished": set(),
@@ -298,11 +299,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 suffix = Path(filename).suffix.lower()
                 if suffix not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
                     abort(400, "Choose a PDF, DOCX, TXT, PNG or JPEG file.")
-                if len(room["uploads"]) >= 10:
-                    abort(409, "This room already has ten uploads.")
                 data = upload.stream.read(8 * 1024 * 1024 + 1)
                 if not data or len(data) > 8 * 1024 * 1024:
                     abort(400, "Choose a file that contains data and is no larger than 8 MiB.")
+                fingerprint = (filename, sha256(data).digest())
+                if fingerprint in room["upload_fingerprints"]:
+                    return jsonify(ok=True)
+                if len(room["uploads"]) >= 10:
+                    abort(409, "This room already has ten uploads.")
                 if suffix == ".pdf" and b"%PDF-" not in data[:1024]:
                     abort(422, "This file could not be opened. Check the file and try again.")
                 with tempfile.TemporaryDirectory() as tmp, store() as memory:
@@ -323,6 +327,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 extraction = document.get("metadata", {}).get("text_extraction")
                 text_status = "needs_ocr" if extraction in {"no_extractable_text", "not_applicable_without_ocr"} else "ready"
                 room["uploads"].append({"filename": filename, "document_id": document["id"], "text_status": text_status})
+                room["upload_fingerprints"].add(fingerprint)
             elif action == "turn" and role == "client":
                 if payload.get("consent") is not True:
                     abort(400, "Check the consent box before sharing your statement.")
@@ -544,7 +549,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             room["caption_jobs"].add(role)
             consent_revision = room["consent_revision"]
             attempt = room["call_attempt"]
-            pending = {"ready": False, "turn": None, "consent_revision": consent_revision}
+            pending = {"ready": False, "turn": None, "consent_revision": consent_revision, "received_at": time()}
             room["caption_pending"].append(pending)
         try:
             data = request.stream.read(1_550_001)
@@ -563,7 +568,9 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 room = room_for(room_id, role)
                 if (text and not room["ended"] and consent_revision == room["consent_revision"]
                         and attempt == room["call_attempt"]):
-                    pending["turn"] = {"speaker": role, "text": text[:1200], "caption": True}
+                    pending["turn"] = {
+                        "speaker": role, "text": text[:1200], "caption": True, "received_at": pending["received_at"],
+                    }
                     pending["overlap"] = request.args.get("overlap") == "1"
             return jsonify(ok=True)
         finally:

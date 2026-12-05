@@ -192,6 +192,9 @@ class IntakeClientPortalTests(unittest.TestCase):
             guest_state = client.get(guest_url, headers=headers).json
             self.assertEqual(lawyer_state["captions"], guest_state["captions"])
             self.assertEqual([line["speaker"] for line in guest_state["captions"]], ["lawyer", "client"])
+            timestamps = [line["received_at"] for line in guest_state["captions"]]
+            self.assertGreater(timestamps[0], 0)
+            self.assertLessEqual(timestamps[0], timestamps[1])
             self.assertEqual(lawyer_state["form"]["client"]["value"], "")
             self.assertEqual(lawyer_state["form"]["due_date"]["value"], "30 November 2026")
             manual = {"action": "turn", "id": str(uuid4()), "consent": True, "text": "My name is Asha Rao."}
@@ -294,6 +297,13 @@ class IntakeClientPortalTests(unittest.TestCase):
                 data={"action": "upload", "file": (io.BytesIO(b"note"), "note_11.txt")},
             )
             self.assertEqual(eleventh.status_code, 409)
+            retry = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(invoice_bytes), "dti_invoice.txt")},
+            )
+            self.assertEqual(retry.status_code, 200)
+            self.assertEqual(len(lawyer.get(lawyer_room).json["files"]), 10)
 
             self.assertEqual(lawyer.post(lawyer_room, json={"action": "end"}).status_code, 200)
             after_end = client.post(

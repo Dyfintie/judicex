@@ -274,6 +274,24 @@
         background: #d4d4d8;
         border-radius: 999px;
       }
+
+      :focus-visible {
+        outline: 2px solid #52525b;
+        outline-offset: 2px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .intro-title,
+        .thinking-dot {
+          animation: none !important;
+        }
+        .sidebar,
+        .main-shell,
+        .nav-row,
+        .composer {
+          transition: none !important;
+        }
+      }
     </style>
   </head>
   <body class="min-h-screen bg-page text-ink antialiased">
@@ -293,7 +311,7 @@
           <a href="/" class="flex min-w-0 items-center rounded-md px-2 py-1 hover:bg-hover">
             <span class="truncate font-serif text-2xl font-light text-ink">Judicex</span>
           </a>
-          <button id="sidebarCloseDesktop" class="hidden h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink md:flex" type="button" title="Close sidebar">
+          <button id="sidebarCloseDesktop" class="hidden h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink md:flex" type="button" title="Close sidebar" aria-label="Close sidebar">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
           </button>
         </div>
@@ -401,7 +419,7 @@
                   </div>
 
                   <div class="flex items-center gap-1">
-                    <button id="sendButton" class="relative flex h-8 w-8 items-center justify-center rounded-[10px] border border-white/30 bg-gradient-to-b from-neutral-700 to-black text-white transition active:scale-95 disabled:cursor-default disabled:from-neutral-500 disabled:to-neutral-700 disabled:opacity-40">
+                    <button id="sendButton" aria-label="Send message" class="relative flex h-8 w-8 items-center justify-center rounded-[10px] border border-white/30 bg-gradient-to-b from-neutral-700 to-black text-white transition active:scale-95 disabled:cursor-default disabled:from-neutral-500 disabled:to-neutral-700 disabled:opacity-40">
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
                     </button>
                   </div>
@@ -428,7 +446,7 @@
         </section>
       </main>
 
-      <section id="workspacePanel" class="fixed bottom-4 right-4 top-20 z-20 hidden w-[min(860px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+      <section id="workspacePanel" class="fixed inset-x-2 bottom-2 top-16 z-20 hidden overflow-hidden rounded-xl border border-line bg-white shadow-xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-20 sm:w-[min(860px,calc(100vw-2rem))]">
         <div class="flex h-full flex-col">
           <div class="flex h-14 items-center justify-between border-b border-line px-4">
             <div class="min-w-0">
@@ -640,7 +658,7 @@
         </div>
       </section>
 
-      <section id="artifactPanel" class="fixed bottom-4 right-4 top-20 z-40 hidden w-[min(720px,calc(100vw-2rem))] overflow-hidden rounded-xl border border-line bg-white shadow-xl">
+      <section id="artifactPanel" class="fixed inset-x-2 bottom-2 top-16 z-40 hidden overflow-hidden rounded-xl border border-line bg-white shadow-xl sm:inset-x-auto sm:bottom-4 sm:right-4 sm:top-20 sm:w-[min(720px,calc(100vw-2rem))]">
         <div class="flex h-full flex-col">
           <div class="flex min-h-14 items-center justify-between gap-3 border-b border-line px-4">
             <div class="min-w-0">
