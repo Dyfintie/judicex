@@ -20,6 +20,7 @@ let sharedTurn = null;
 let pollTimer;
 let pollVersion = 0;
 let rtcConfig = {};
+let syncRoomMatter;
 let captionContext;
 let captionSource;
 let captionNode;
@@ -362,7 +363,10 @@ async function poll() {
     if (ended || version !== pollVersion) return;
     rtcConfig = state.rtc_config || {};
     list("files", lawyer ? state.uploads : state.files);
-    if (lawyer) updateForm(state);
+    if (lawyer) {
+      syncRoomMatter?.(state.matter);
+      updateForm(state);
+    }
     if (state.ended) {
       updateCaptions(state);
       stopCall();
@@ -509,38 +513,175 @@ window.addEventListener("pagehide", () => {
 });
 
 if (lawyer) {
+  const mattersById = new Map();
+  let lockedMatterId = "";
+
+  function setMatterStatus(text, isError = false) {
+    const node = byId("matter-status");
+    if (!node) return;
+    node.textContent = text || "";
+    node.dataset.error = isError ? "true" : "false";
+  }
+
+  function renderSelectedMatter(matter) {
+    const card = byId("selected-matter-card");
+    if (!card) return;
+    if (!matter) {
+      card.hidden = true;
+      return;
+    }
+    card.hidden = false;
+    byId("selected-matter-title").textContent = matter.title || "Untitled matter";
+    const details = [
+      matter.client_name ? `Client: ${matter.client_name}` : "Client: Not specified",
+      matter.area ? `Area: ${matter.area}` : "",
+      matter.status ? `Status: ${matter.status}` : "",
+      lockedMatterId === matter.id ? "Locked to active consultation" : "",
+    ].filter(Boolean);
+    byId("selected-matter-meta").replaceChildren(...details.map((text) => {
+      const span = document.createElement("span");
+      span.textContent = text;
+      return span;
+    }));
+    byId("selected-matter-summary").textContent = matter.summary || "";
+  }
+
+  function populateMatterOptions(matters, selectedId = "") {
+    const select = byId("matter");
+    const previous = selectedId || select.value;
+    select.replaceChildren(new Option("Choose a matter", ""));
+    mattersById.clear();
+    for (const matter of matters) {
+      mattersById.set(matter.id, matter);
+      select.add(new Option(matter.title, matter.id));
+    }
+    if (previous && mattersById.has(previous)) select.value = previous;
+    const emptyNotice = byId("matter-empty");
+    if (emptyNotice) emptyNotice.hidden = matters.length > 0;
+  }
+
   function updateMatterLink() {
-    const matterId = byId("matter").value;
+    const matterId = lockedMatterId || byId("matter").value;
+    if (lockedMatterId && byId("matter").value !== lockedMatterId) {
+      byId("matter").value = lockedMatterId;
+    }
     const link = byId("matter-documents");
     link.hidden = !matterId;
     if (matterId) link.href = `/documents?matter=${encodeURIComponent(matterId)}`;
-    byId("create").disabled = !matterId;
+    byId("create").disabled = !matterId || Boolean(room);
+    renderSelectedMatter(mattersById.get(matterId) || null);
   }
 
-  byId("matter").addEventListener("change", updateMatterLink);
-  requestJson("/api/state").then(({ matters }) => {
-    for (const matter of matters) byId("matter").add(new Option(matter.title, matter.id));
-    const wanted = new URLSearchParams(location.search).get("matter");
-    if (matters.some((matter) => matter.id === wanted)) byId("matter").value = wanted;
+  syncRoomMatter = (matter) => {
+    if (!matter || !matter.id) return;
+    lockedMatterId = matter.id;
+    if (!mattersById.has(matter.id)) {
+      mattersById.set(matter.id, matter);
+      byId("matter").add(new Option(matter.title, matter.id));
+    } else {
+      mattersById.set(matter.id, { ...mattersById.get(matter.id), ...matter });
+    }
+    byId("matter").value = matter.id;
+    byId("matter").disabled = true;
+    const toggle = byId("new-matter-toggle");
+    if (toggle) toggle.disabled = true;
     updateMatterLink();
-  }).catch((error) => status(error.message));
+  };
+
+  byId("matter").addEventListener("change", () => {
+    if (lockedMatterId) {
+      byId("matter").value = lockedMatterId;
+      return;
+    }
+    setMatterStatus("");
+    updateMatterLink();
+  });
+
+  byId("new-matter-toggle")?.addEventListener("click", () => {
+    if (room) return;
+    const form = byId("new-matter-form");
+    form.hidden = !form.hidden;
+    setMatterStatus("");
+    if (!form.hidden) byId("new-matter-title").focus();
+  });
+
+  byId("new-matter-cancel")?.addEventListener("click", () => {
+    byId("new-matter-form").reset();
+    byId("new-matter-form").hidden = true;
+    setMatterStatus("");
+  });
+
+  byId("new-matter-form")?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (room) return setMatterStatus("Cannot switch matters while a consultation room is active.", true);
+    const title = byId("new-matter-title").value.trim();
+    const clientName = byId("new-matter-client").value.trim();
+    const area = byId("new-matter-area").value.trim();
+    const summary = byId("new-matter-summary").value.trim();
+    if (!title) {
+      setMatterStatus("Enter a matter title.", true);
+      byId("new-matter-title").focus();
+      return;
+    }
+    const submit = byId("new-matter-submit");
+    submit.disabled = true;
+    setMatterStatus("Creating matter…");
+    try {
+      const result = await requestJson("/api/matters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title, client_name: clientName, area, summary }),
+      });
+      populateMatterOptions(result.matters || [], result.matter?.id || "");
+      updateMatterLink();
+      byId("new-matter-form").reset();
+      byId("new-matter-form").hidden = true;
+      setMatterStatus(`Matter “${result.matter?.title || title}” created and selected.`);
+    } catch (error) {
+      setMatterStatus(error.message, true);
+    } finally {
+      submit.disabled = false;
+    }
+  });
+
+  requestJson("/api/state").then(({ matters }) => {
+    const wanted = new URLSearchParams(location.search).get("matter") || "";
+    populateMatterOptions(matters || [], wanted);
+    if (wanted && !mattersById.has(wanted)) {
+      setMatterStatus("The requested matter was not found. Choose an existing matter or create a new one.", true);
+    }
+    updateMatterLink();
+  }).catch((error) => {
+    setMatterStatus(error.message, true);
+    status(error.message);
+  });
   byId("create").addEventListener("click", async () => {
+    const matterId = byId("matter").value;
+    if (!matterId || !mattersById.has(matterId)) {
+      return setMatterStatus("Choose an existing matter before creating an invitation.", true);
+    }
     byId("create").disabled = true;
     try {
       const result = await requestJson("/api/intake/rooms", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ matter_id: byId("matter").value }),
+        body: JSON.stringify({ matter_id: matterId }),
       });
       room = result.id;
+      lockedMatterId = matterId;
       const client = new URL("/intake/client", location.origin);
       client.hash = new URLSearchParams({ room, key: result.invite }).toString();
       byId("invite").value = client;
       byId("invitation").hidden = false;
       byId("matter").disabled = true;
+      if (byId("new-matter-toggle")) byId("new-matter-toggle").disabled = true;
+      if (byId("new-matter-form")) byId("new-matter-form").hidden = true;
+      setMatterStatus("");
+      updateMatterLink();
       status("Invitation ready. Share the private link with your client, then join the call.");
       poll();
     } catch (error) {
       byId("create").disabled = false;
+      setMatterStatus(error.message, true);
       status(error.message);
     }
   });
