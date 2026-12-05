@@ -128,13 +128,14 @@ def rehearse(base_url, *, sample=None, headed=False):
                     : [...stats.values()].find(item => item.type === "candidate-pair" && item.nominated && item.state === "succeeded");
                   return Boolean(pair && stats.get(pair.localCandidateId)?.candidateType === "relay");
                 }""", timeout=10000)
-        decoded_frames = """async () => {
+        playback = """async () => {
           const stats = await peer.getStats();
-          const video = [...stats.values()].find(item => item.type === "inbound-rtp" &&
+          const received = [...stats.values()].find(item => item.type === "inbound-rtp" &&
             (item.kind === "video" || item.mediaType === "video"));
-          return video?.framesDecoded ?? 0;
+          const remote = document.querySelector("#remote");
+          return {frames: received?.framesDecoded ?? 0, time: remote.currentTime, paused: remote.paused};
         }"""
-        first_frames = [page.evaluate(decoded_frames) for page in (lawyer, client)]
+        first_playback = [page.evaluate(playback) for page in (lawyer, client)]
         client.locator("#consent").check()
         client.get_by_role("button", name="Mute mic").click()
         expect(client.get_by_role("button", name="Record my answer")).to_be_disabled()
@@ -171,11 +172,10 @@ def rehearse(base_url, *, sample=None, headed=False):
 
         lawyer.locator("#field-due_date").fill("30 November 2026")
         lawyer.locator("#notes").fill("Checked the payment due date against INV-DEMO-041.")
-        for page, starting_count in zip((lawyer, client), first_frames):
-            page.wait_for_function(
-                f"async start => await ({decoded_frames})() >= start + 5",
-                arg=starting_count, timeout=10000,
-            )
+        for page, initial in zip((lawyer, client), first_playback):
+            current = page.evaluate(playback)
+            assert current["frames"] >= initial["frames"] + 5, (initial, current)
+            assert current["time"] > initial["time"] and not current["paused"], (initial, current)
         lawyer.locator("#end").click()
         expect(client.locator("#status")).to_contain_text("The consultation has ended.")
         for page in (lawyer, client):
