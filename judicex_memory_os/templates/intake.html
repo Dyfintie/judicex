@@ -5,117 +5,164 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>{{ role|capitalize }} intake · Judicex</title>
-<style>
-:root { color-scheme: light; font-family: system-ui,sans-serif; color: #1a3450; background: #edf3f6; }
-body { margin: 0 auto; max-width: 1160px; padding: 24px; }
-header { border-bottom: 1px solid #bdcdd8; padding-bottom: 20px; }
-a { color: #005c58; }
-h1 { margin: 6px 0; font: 700 2.5rem Georgia,serif; }
-h2 { margin-top: 0; font-size: 1.2rem; }
-p { line-height: 1.5; }
-small { display: block; color: #3a5368; }
-.grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; margin-top: 18px; }
-article, section { background: white; border: 1px solid #cedce4; border-radius: 12px; padding: 18px; min-width: 0; }
-.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-label { display: block; margin: 12px 0 5px; font-weight: 650; }
-input:not([type=checkbox]), select, textarea { width: 100%; box-sizing: border-box; padding: 9px; border: 1px solid #8fa8ba; border-radius: 6px; font: inherit; }
-textarea { resize: vertical; }
-button { padding: 9px 13px; border: 1px solid #005c58; border-radius: 6px; background: #005c58; color: white; font: inherit; cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
-button.secondary { background: white; color: #005c58; }
-.videos { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-figure { margin: 0; }
-video { width: 100%; aspect-ratio: 4/3; object-fit: contain; background: #132841; border-radius: 8px; }
-figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
-#transcript, #captions { max-height: 210px; overflow-y: auto; padding-left: 24px; }
-#transcript li, #captions li { margin-bottom: 7px; overflow-wrap: anywhere; }
-#status { min-height: 1.5em; }
-#saved:not([hidden]) { display: inline-block; margin: 8px 0; }
-@media (max-width: 770px) { .grid { grid-template-columns: 1fr; } body { padding: 12px; } }
-</style>
+<link rel="stylesheet" href="{{ url_for('static', filename='intake.css') }}">
 <script defer src="{{ url_for('static', filename='intake.js') }}"></script>
 </head>
 <body data-role="{{ role }}">
-<header>
-{% if role == "lawyer" %}<a href="/matters">Judicex matter workspace</a>{% else %}<strong>Judicex</strong>{% endif %}
-<h1>{{ 'Lawyer intake' if role == 'lawyer' else 'Client consultation' }}</h1>
-<p>Unpaid invoice intake demo. Use fictional details and files.</p>
+<header class="app-header">
+  <div class="brand"><span class="brand-mark" aria-hidden="true">J</span> Judicex</div>
+  {% if role == "lawyer" %}<a class="header-link" href="/matters">Matter workspace <span aria-hidden="true">↗</span></a>{% endif %}
 </header>
-{% if role == "lawyer" %}
-<section>
-  <label for="matter">Matter</label>
-  <select id="matter"><option value="">Choose a matter</option></select>
-  <div class="row">
-    <button id="create" disabled>Create invitation</button>
-    <a href="/matters">Manage matters</a>
-    <a id="matter-documents" target="_blank" rel="noopener" hidden>Open matter documents</a>
-  </div>
-  <div id="invitation" hidden>
-    <label for="invite">Private client link</label>
-    <input id="invite" readonly>
-    <button class="secondary" id="copy">Copy link</button>
-  </div>
-</section>
-{% endif %}
-<div class="grid">
-  <article>
-    <h2>Video call</h2>
-    <div class="videos">
-      <figure><video id="local" playsinline autoplay muted></video><figcaption>You</figcaption></figure>
-      <figure><video id="remote" playsinline autoplay></video><figcaption>{{ 'Client' if role == 'lawyer' else 'Lawyer' }}</figcaption></figure>
+<main class="workspace">
+  <div class="workspace-heading">
+    <div>
+      <h1>{{ 'Lawyer intake' if role == 'lawyer' else 'Client consultation' }}</h1>
+      <p>Unpaid invoice demo · Use fictional details</p>
     </div>
-    <div class="row">
-      <button id="join" disabled>Join with camera and mic</button>
-      <button id="reconnect" class="secondary" hidden disabled>Reconnect video</button>
-      <button id="mic" class="secondary" disabled>Mute mic</button>
-      <button id="camera" class="secondary" disabled>Turn camera off</button>
-      <button id="play-remote" class="secondary" hidden>Play remote audio and video</button>
-      <button id="end" class="secondary" disabled>End call</button>
+    {% if role == "lawyer" %}
+    <div class="meeting-setup">
+      <div class="setup-row">
+        <select id="matter" aria-label="Matter"><option value="">Choose a matter</option></select>
+        <button id="create" disabled>Create invitation</button>
+      </div>
+      <div id="invitation" class="setup-row" hidden>
+        <input id="invite" aria-label="Private client link" readonly>
+        <button class="secondary" id="copy">Copy link</button>
+      </div>
     </div>
-    <p id="status" role="status" aria-live="polite"></p>
+    {% endif %}
+  </div>
+
+  <div class="workspace-grid">
+    <section class="call" aria-label="Video call">
+      <div class="stage" id="stage">
+        <div class="video-backdrop">
+          <video id="remote" playsinline autoplay aria-label="{{ 'Client' if role == 'lawyer' else 'Lawyer' }} video"></video>
+          <div id="video-placeholder" class="video-placeholder">
+            <span class="participant-avatar" aria-hidden="true">{{ 'C' if role == 'lawyer' else 'L' }}</span>
+            <p>{{ 'Client' if role == 'lawyer' else 'Lawyer' }}</p>
+          </div>
+          <figure class="self-view">
+            <video id="local" playsinline autoplay muted aria-label="Your video"></video>
+            <figcaption>You</figcaption>
+          </figure>
+          <span class="stage-name">{{ 'Client' if role == 'lawyer' else 'Lawyer' }}</span>
+          <button class="secondary fullscreen" id="fullscreen" type="button" aria-label="Full screen video" title="Full screen video"><span aria-hidden="true">⛶</span></button>
+        </div>
+        <div class="call-dock" aria-label="Call controls">
+          <button id="join" disabled>Join with camera and mic</button>
+          <button id="reconnect" class="secondary" hidden disabled>Reconnect video</button>
+          <button id="mic" class="secondary" disabled>Mute mic</button>
+          <button id="camera" class="secondary" disabled>Turn camera off</button>
+          <button id="play-remote" class="secondary" hidden>Play remote audio and video</button>
+          <button id="end" class="danger" disabled>End call</button>
+        </div>
+      </div>
+      <p class="call-status" id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    {% if role == "lawyer" %}
+    <aside class="side-panel copilot-panel" aria-label="Intake Copilot">
+      <header class="panel-header">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">✦</span><h2>Copilot</h2></div>
+        <p id="intake-agent-status">Connect a consultation to begin.</p>
+      </header>
+      <div class="panel-scroll">
+        <section class="panel-section" aria-labelledby="questions-heading">
+          <div class="section-heading"><h3 id="questions-heading">Ask next</h3><span id="question-count" class="counter" hidden></span></div>
+          <p id="next-step" role="status" class="visually-hidden"></p>
+          <ol id="next-questions" class="questions"><li class="panel-empty">Suggested questions appear here as the intake starts.</li></ol>
+        </section>
+        <section class="panel-section">
+          <div class="section-heading"><h3>Intake form</h3><span id="form-progress" class="counter">0 of 5 checked</span></div>
+          <div id="form" class="draft-form"></div>
+          <details class="notes">
+            <summary>Lawyer notes</summary>
+            <label class="visually-hidden" for="notes">Lawyer notes</label>
+            <textarea id="notes" rows="3" maxlength="2000" placeholder="Add a note for the matter"></textarea>
+          </details>
+          <div class="draft-actions">
+            <button id="save" class="secondary" disabled>Save reviewed draft to matter</button>
+            <a id="saved" hidden>Download reviewed draft</a>
+          </div>
+        </section>
+        <section class="panel-section">
+          <div class="section-heading"><h3>Client uploads</h3><a class="subtle-link" id="matter-documents" target="_blank" rel="noopener" hidden>Open matter documents</a></div>
+          <p id="no-files" class="panel-empty">Client files will appear here.</p>
+          <ul id="files" class="file-list"></ul>
+        </section>
+        <div id="copilot-log" class="copilot-log" aria-label="Copilot conversation" aria-live="polite"></div>
+      </div>
+      <div class="composer">
+        <div class="quick-actions" aria-label="Suggested Copilot tasks">
+          <button type="button" class="secondary" data-query="Summarize the client uploads and extract the key dates, parties, and amounts." disabled>Summarize files</button>
+          <button type="button" class="secondary" data-query="Compare the intake draft with the client uploads and transcript. Flag any disagreement, missing evidence, or uncertain value." disabled>Check draft</button>
+          <button type="button" class="secondary" data-query="Draft a short factual case summary for my review, citing the documents and transcript." disabled>Draft summary</button>
+        </div>
+        <form id="copilot-form">
+          <textarea id="copilot-query" aria-label="Ask Copilot" rows="2" maxlength="1000" placeholder="Ask about this consultation…" required disabled></textarea>
+          <button id="copilot-send" type="submit" disabled>Ask</button>
+        </form>
+        <p id="copilot-status" role="status"></p>
+      </div>
+    </aside>
+    {% else %}
+    <aside class="side-panel" aria-label="Supporting documents">
+      <header class="panel-header">
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">↑</span><h2>Documents</h2></div>
+        <p>Share the files your lawyer needs for this consultation.</p>
+      </header>
+      <div class="panel-scroll">
+        <section class="panel-section">
+          <form id="upload">
+            <div class="dropzone" id="dropzone">
+              <span class="upload-symbol" aria-hidden="true">↑</span>
+              <label for="file">Choose a file or drop it here</label>
+              <small id="file-help">PDF, DOCX, TXT, PNG or JPEG · Up to 8 MiB</small>
+              <input id="file" aria-describedby="file-help" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" required>
+            </div>
+            <p id="file-privacy" class="panel-empty" hidden>Shared files are available to your lawyer’s Copilot.</p>
+            <button class="upload-button">Share file with lawyer</button>
+          </form>
+        </section>
+        <section class="panel-section">
+          <h3>Shared files</h3>
+          <p id="no-files" class="panel-empty">No files shared yet.</p>
+          <ul id="files" class="file-list"></ul>
+        </section>
+        <details class="panel-section manual-statement">
+          <summary>Share a statement manually</summary>
+          <p class="panel-empty">Type your answer below or record one answer at a time.</p>
+          <label class="consent"><input id="consent" type="checkbox"> I agree to share the statements I select with my lawyer.</label>
+          <button id="record" class="secondary" disabled>Record my answer</button>
+          <label for="turn">Your statement</label>
+          <textarea id="turn" rows="4" maxlength="1200"></textarea>
+          <button id="share" disabled>Share statement</button>
+        </details>
+      </div>
+    </aside>
+    {% endif %}
+  </div>
+
+  <section class="transcript-panel" aria-labelledby="transcript-heading">
+    <div class="transcript-header">
+      <div class="panel-title"><span class="panel-icon" aria-hidden="true">≈</span><h2 id="transcript-heading">Live transcript</h2></div>
+      <p id="caption-status" role="status">Join the consultation to start.</p>
+    </div>
     <div id="live-captions" hidden>
-      <h2>Live transcript</h2>
-      <label><input id="live-consent" type="checkbox"> I agree to transcribe and share this consultation with both participants.</label>
-      <small id="caption-privacy"></small>
-      <p id="caption-status" role="status"></p>
+      <div class="caption-consent">
+        <label class="consent"><input id="live-consent" type="checkbox"> I agree to transcribe and share this consultation.</label>
+        <small id="caption-privacy"></small>
+      </div>
       <ol id="captions" aria-label="Live consultation transcript"></ol>
     </div>
-    <h2>{{ 'Client uploads' if role == 'lawyer' else 'Upload a supporting file' }}</h2>
-    {% if role == "client" %}
-    <form id="upload">
-      <label for="file">Invoice or supporting document</label>
-      <small id="file-help">Choose a PDF, DOCX, TXT, PNG or JPEG file up to 8 MiB.</small>
-      <input id="file" aria-describedby="file-help" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" required>
-      <button>Share file with lawyer</button>
-    </form>
+    {% if role == "lawyer" %}
+    <details class="sources">
+      <summary>Numbered transcript sources</summary>
+      <ol id="transcript"></ol>
+    </details>
     {% endif %}
-    <ul id="files"></ul>
-  </article>
-  {% if role == "lawyer" %}
-  <article>
-    <h2>Review intake draft</h2>
-    <p>Check each suggested value against the numbered client statements and uploaded invoice. Leave anything you cannot confirm blank. It will appear as “Pending” in the saved draft.</p>
-    <p id="next-step" role="status" aria-live="polite"></p>
-    <p id="intake-agent-status" hidden></p>
-    <div id="form"></div>
-    <label for="notes">Lawyer notes</label>
-    <textarea id="notes" rows="3" maxlength="2000"></textarea>
-    <button id="save" disabled>Save reviewed draft to matter</button>
-    <a id="saved" hidden>Download reviewed draft</a>
-    <h2>Client statements</h2>
-    <ol id="transcript"></ol>
-  </article>
-  {% else %}
-  <article>
-    <h2>Share details from the call</h2>
-    <label><input id="consent" type="checkbox"> I agree to share the statements I select with my lawyer.</label>
-    <p>Type your answer below, or join the call to record one answer at a time. Recordings go to the local demo server for transcription. You can edit the text before you choose “Share statement”.</p>
-    <button id="record" class="secondary" disabled>Record my answer</button>
-    <label for="turn">Your statement</label>
-    <textarea id="turn" rows="5" maxlength="1200"></textarea>
-    <button id="share" disabled>Share statement</button>
-  </article>
-  {% endif %}
-</div>
+  </section>
+</main>
 </body>
 </html>

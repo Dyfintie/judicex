@@ -260,7 +260,7 @@ class IntakeClientPortalTests(unittest.TestCase):
             self.assertEqual(len(docs), 1)
             invoice_doc = docs[0]
             self.assertEqual(room_state.json["uploads"], [
-                {"filename": "dti_invoice.txt", "document_id": invoice_doc["id"]},
+                {"filename": "dti_invoice.txt", "document_id": invoice_doc["id"], "text_status": "ready"},
             ])
             self.assertEqual(invoice_doc["title"], "dti_invoice")
             self.assertEqual(invoice_doc["metadata"]["uploaded_filename"], "dti_invoice.txt")
@@ -296,6 +296,34 @@ class IntakeClientPortalTests(unittest.TestCase):
                 data={"action": "upload", "file": (io.BytesIO(b"late"), "late.txt")},
             )
             self.assertEqual(after_end.status_code, 409)
+
+    def test_copilot_reads_room_uploads_and_only_returns_known_sources(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
+        ), patch("judicex_memory_os.intake.make_intake_agent") as make_agent:
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            client_url = f"/api/intake/client/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            self.assertEqual(client.post(client_url, headers=headers, data={
+                "action": "upload", "file": (io.BytesIO(b"Invoice amount: INR 18,000"), "invoice.txt"),
+            }).status_code, 200)
+            other = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            self.assertEqual(client.post(f"/api/intake/client/{other['id']}", headers={
+                "Authorization": f"Bearer {other['invite']}",
+            }, data={"action": "upload", "file": (io.BytesIO(b"Other evidence"), "other.txt")}).status_code, 200)
+            self.assertEqual(len(lawyer.get(lawyer_url).json["follow_ups"]), 3)
+            prompt = {"query": "What is the invoice amount?"}
+            self.assertEqual(client.post(lawyer_url + "/copilot", headers=headers, json=prompt).status_code, 401)
+            make_agent.return_value.ask.return_value = ("The invoice shows INR 18,000 [D1].", ["D1", "D2", "T1"])
+            result = lawyer.post(lawyer_url + "/copilot", json=prompt)
+            self.assertEqual(result.status_code, 200)
+            self.assertIn("INR 18,000", result.json["answer"])
+            self.assertEqual([source["id"] for source in result.json["sources"]], ["D1"])
+            _, _, transcript, documents, _ = make_agent.return_value.ask.call_args.args
+            self.assertFalse(transcript)
+            self.assertEqual([document["filename"] for document in documents], ["invoice.txt"])
 
 
 if __name__ == "__main__":

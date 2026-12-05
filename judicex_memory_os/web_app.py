@@ -76,6 +76,9 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         register_intake(
             app, store, use_langgraph=os.getenv("JUDICEX_INTAKE_WORKFLOW") == "langgraph",
             rtc_config=rtc_config,
+            attachment_text=lambda document: _intake_attachment_text(
+                document, Path(app.config["JUDICEX_DB_PATH"]).resolve().parent
+            ),
         )
 
     @app.before_request
@@ -2065,7 +2068,40 @@ def _ocr_image_bytes_with_ollama(image_bytes: bytes, *, ollama_host: str, model:
     return {"status": "ocr_done", "text": clean_text, "engine": "ollama", "model": model, "source": label}
 
 
-def _ocr_image_with_tesseract(source_path: Path) -> dict[str, Any]:
+def _intake_attachment_text(document, db_parent):
+    metadata = document.get("metadata") or {}
+    extraction = metadata.get("text_extraction")
+    if extraction not in {"no_extractable_text", "not_applicable_without_ocr"} or metadata.get("ocr"):
+        return document.get("content", ""), "ready"
+    path = _safe_stored_path(document, db_parent)
+    if not path:
+        return "", "unreadable"
+    if path.suffix.lower() in {".png", ".jpg", ".jpeg"}:
+        text = _ocr_image_with_tesseract(path, language="eng", timeout=15).get("text", "")
+        return text, "ocr_ready" if text else "unreadable"
+    render = shutil.which("pdftoppm")
+    if path.suffix.lower() != ".pdf" or render is None:
+        return "", "unreadable"
+    try:
+        with tempfile.TemporaryDirectory() as work:
+            prefix = Path(work) / "page"
+            subprocess.run(
+                [render, "-png", "-r", "155", "-f", "1", "-l", "6", str(path), str(prefix)],
+                check=True, capture_output=True, timeout=15,
+            )
+            pages = []
+            for image in sorted(prefix.parent.glob("page-*.png")):
+                text = _ocr_image_with_tesseract(image, language="eng", timeout=8).get("text", "")
+                if text:
+                    pages.append(f"[Page {int(image.stem.rsplit('-', 1)[-1])}]\n{text}")
+    except (OSError, subprocess.SubprocessError):
+        return "", "unreadable"
+    if not pages:
+        return "", "unreadable"
+    return "\n\n".join(pages), "ocr_partial" if metadata.get("page_count", 0) > 6 else "ocr_ready"
+
+
+def _ocr_image_with_tesseract(source_path: Path, *, language="ita+eng", timeout=120) -> dict[str, Any]:
     tesseract = shutil.which("tesseract")
     if not tesseract:
         return {
@@ -2076,11 +2112,11 @@ def _ocr_image_with_tesseract(source_path: Path) -> dict[str, Any]:
         }
     try:
         proc = subprocess.run(
-            [tesseract, str(source_path), "stdout", "-l", "ita+eng"],
+            [tesseract, str(source_path), "stdout", "-l", language],
             check=False,
             capture_output=True,
             text=True,
-            timeout=120,
+            timeout=timeout,
         )
     except Exception as exc:
         return {"status": "error", "text": "", "engine": "tesseract", "error": str(exc)}

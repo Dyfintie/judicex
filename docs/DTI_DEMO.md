@@ -75,10 +75,10 @@ Install and cache the English speech model before presenting. Model setup downlo
 
 ```bash
 pip install -e '.[intake]'
-python -c 'from faster_whisper import WhisperModel; WhisperModel("base.en", device="cpu", compute_type="int8")'
+python -c 'from faster_whisper import WhisperModel; WhisperModel("small.en", device="cpu", compute_type="int8")'
 ```
 
-Restart Judicex after installing the extra. If local transcription is unavailable, enter the scripted statement in the text box and tell the audience you're using manual entry.
+Restart Judicex after installing the extra. The app prefers the cached English `small.en` model and can fall back to the cached `base.en` model. Choose a different local model or cache path with `JUDICEX_INTAKE_WHISPER_MODEL`. If local transcription is unavailable, enter the scripted statement in the text box and tell the audience you're using manual entry.
 
 ### Optional LangGraph workflow
 
@@ -98,6 +98,12 @@ Restart the demo from that shell. [LangGraph Graph API](https://docs.langchain.c
 1. Join the video call on both devices and check the consent box under **Live transcript** on each. Judicex transcribes each device’s microphone on the demo server and adds speaker-labelled text to both screens. Captions arrive in short batches with a delay of a few seconds.
 2. Speak naturally. The lawyer sees suggested values and their source statements as the client speaks. The next-question prompt highlights conflicting or missing information. An optional model uses both sides of the conversation to interpret short answers, with client statements as the source for filled fields.
 3. Select **End call** to finish the last audio segments. Review and save the draft to the matter. The saved draft includes the transcript. The manual **Record my answer** and **Share statement** controls are available if live transcription is paused or unavailable.
+
+### Lawyer Copilot and uploads
+
+- **Ask next** shows up to three questions, with conflicts ahead of missing fields. **Intake form** shows suggestions, their source statements, and which values the lawyer has checked against the evidence. A new conflict clears the check for that field.
+- **Copilot** answers a free-text query or one of the shortcuts using the draft, client uploads from this room, and the recent transcript when both participants consent. Use **Check draft** to compare the fields against the files, or **Draft summary** for a reviewable case summary. Open the cited file or transcript line to validate the answer.
+- PDF, DOCX and text uploads reuse the matter's extracted text. For an image or scanned PDF, asking Copilot about the uploads runs local English OCR if Tesseract and its English language data are available. Scanned PDFs also require Poppler's `pdftoppm`. The demo reads the first six scan pages and labels partial or unreadable extracts.
 
 To use Antigravity with EasyCLIProxyAPI, sign in with Google under the proxy’s **Antigravity** provider. On this laptop, the local proxy uses port 8317. Find the exact Gemini model ID available to the account:
 

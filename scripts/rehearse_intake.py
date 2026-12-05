@@ -95,6 +95,7 @@ def rehearse(base_url, *, sample=None, headed=False):
         assert guest.request.get(f"{base_url}/api/intake/rooms/{room_id}").status == 401
 
         client.goto(invite)
+        client.locator(".manual-statement summary").click()
         supply_microphone_audio(client, sample)
         expect(client.get_by_role("button", name="Share statement")).to_be_disabled()
         client.locator("#file").set_input_files(INVOICE)
@@ -171,6 +172,7 @@ def rehearse(base_url, *, sample=None, headed=False):
         expect(lawyer.locator("#source-due_date")).to_contain_text("statement 4")
 
         lawyer.locator("#field-due_date").fill("30 November 2026")
+        lawyer.locator(".notes summary").click()
         lawyer.locator("#notes").fill("Checked the payment due date against INV-DEMO-041.")
         for page, initial in zip((lawyer, client), first_playback):
             current = page.evaluate(playback)

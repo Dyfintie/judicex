@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import os
 import re
 import tempfile
 import wave
@@ -26,10 +27,17 @@ from .intake_workflow import build_langgraph_runner, run_intake
 def speech_model():
     from faster_whisper import WhisperModel
 
-    return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True, num_workers=2)
+    model = os.getenv("JUDICEX_INTAKE_WHISPER_MODEL", "small.en")
+    options = {"device": "cpu", "compute_type": "int8", "local_files_only": True, "cpu_threads": 4, "num_workers": 2}
+    try:
+        return WhisperModel(model, **options)
+    except Exception:
+        if model == "base.en":
+            raise
+        return WhisperModel("base.en", **options)
 
 
-def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
+def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachment_text=None):
     from docx.opc.exceptions import OpcError
     from PIL import UnidentifiedImageError
     from pypdf.errors import PyPdfError
@@ -55,7 +63,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
         return room
 
     def review_state(room):
-        return {key: room[key] for key in ("turns", "ended", "saved", "agent_candidates", "agent_question")}
+        return {key: room[key] for key in ("turns", "ended", "saved", "agent_candidates", "agent_questions")}
 
     def run_agent(room):
         while True:
@@ -78,7 +86,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                     if number > revision - 24
                 ]
             try:
-                candidates, question = agent(window, advance(snapshot)["follow_up"])
+                candidates, questions = agent.review(window, advance(snapshot)["follow_ups"])
             except Exception as error:
                 app.logger.warning("Intake model pass failed (%s)", type(error).__name__)
                 with lock:
@@ -90,7 +98,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                         (item["field"], item["turn"], item["value"]): item
                         for item in room["agent_candidates"] + candidates
                     }.values())
-                    room["agent_question"] = question
+                    room["agent_questions"] = questions
                     room["agent_status"] = "ready"
 
     def queue_agent(room):
@@ -138,8 +146,9 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 "call_attempt": 1, "ended": False, "saved": None,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
                 "caption_jobs": set(), "caption_pending": deque(), "closing_at": None, "caption_finished": set(),
-                "agent_candidates": [], "agent_question": {}, "agent_running": False,
+                "agent_candidates": [], "agent_questions": {}, "agent_running": False,
                 "agent_revision": 0, "agent_status": "idle" if agent else "local",
+                "copilot": [], "copilot_busy": False, "file_text": {},
             }
         return jsonify(id=room_id, invite=invite)
 
@@ -158,7 +167,13 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 data["ending"] = room["closing_at"] is not None
                 data["agent_configured"] = agent is not None
                 if role == "lawyer":
-                    data.update(advance(review_state(room)), uploads=room["uploads"], agent_status=room["agent_status"])
+                    uploads = [
+                        {**upload, "text_status": room["file_text"].get(upload["document_id"], {}).get(
+                            "status", upload["text_status"]
+                        )}
+                        for upload in room["uploads"]
+                    ]
+                    data.update(advance(review_state(room)), uploads=uploads, agent_status=room["agent_status"])
                 return jsonify(data)
 
             payload = request.get_json(silent=True)
@@ -243,7 +258,9 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 document = result.get("document")
                 if not document:
                     abort(409, "The matter could not accept the upload.")
-                room["uploads"].append({"filename": filename, "document_id": document["id"]})
+                extraction = document.get("metadata", {}).get("text_extraction")
+                text_status = "needs_ocr" if extraction in {"no_extractable_text", "not_applicable_without_ocr"} else "ready"
+                room["uploads"].append({"filename": filename, "document_id": document["id"], "text_status": text_status})
             elif action == "turn" and role == "client":
                 if payload.get("consent") is not True:
                     abort(400, "Check the consent box before sharing your statement.")
@@ -301,6 +318,81 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 abort(400, "Unknown intake action.")
             return jsonify(ok=True, saved=room["saved"]) if action == "save" else jsonify(ok=True)
 
+    @app.post("/api/intake/rooms/<room_id>/copilot")
+    def intake_copilot(room_id):
+        payload = request.get_json(silent=True)
+        query = payload.get("query") if isinstance(payload, dict) else None
+        if not isinstance(query, str) or not 1 <= len(query.strip()) <= 1000:
+            abort(400, "Enter a Copilot question of up to 1,000 characters.")
+        query = query.strip()
+        with lock:
+            room = room_for(room_id, "lawyer")
+            if agent is None:
+                abort(503, "Configure an intake model to use Copilot.")
+            if room["copilot_busy"]:
+                abort(409, "Copilot is already answering a question in this room.")
+            room["copilot_busy"] = True
+            uploads = room["uploads"][:]
+            consent_revision = room["consent_revision"]
+            consented = all(room["caption_consent"].values())
+            turns = room["turns"][:] if consented else []
+            history = room["copilot"][-4:] if consented else []
+            snapshot = {**review_state(room), "turns": room["turns"][:]}
+        try:
+            docs = []
+            source_map = {}
+            with store() as memory:
+                for index, upload in enumerate(uploads, 1):
+                    doc_id = upload["document_id"]
+                    document = memory.get_matter_document(doc_id)
+                    if not document or document["matter_id"] != room["matter_id"]:
+                        continue
+                    cached = room["file_text"].get(doc_id)
+                    if cached is None or cached["version"] != document.get("updated_at"):
+                        text, status = attachment_text(document) if attachment_text else (document["content"], "ready")
+                        cached = {"text": text, "status": status, "version": document.get("updated_at")}
+                        with lock:
+                            room["file_text"][doc_id] = cached
+                    source_id = f"D{index}"
+                    docs.append({
+                        "id": source_id, "filename": upload["filename"],
+                        "text": cached["text"][:6500], "status": cached["status"],
+                        "excerpt_only": len(cached["text"]) > 6500,
+                    })
+                    source_map[source_id] = {"id": source_id, "label": upload["filename"], "document_id": doc_id}
+            with lock:
+                if consent_revision != room["consent_revision"]:
+                    turns, history = [], []
+            transcript = []
+            for index, turn in enumerate(turns, 1):
+                if index > len(turns) - 24:
+                    source_id = f"T{index}"
+                    transcript.append({"id": source_id, "speaker": turn.get("speaker", "client"), "text": turn["text"]})
+                    source_map[source_id] = {"id": source_id, "label": f"Transcript {index}", "turn": index}
+            submitted = payload.get("fields")
+            submitted = submitted if isinstance(submitted, dict) else {}
+            fields = {}
+            for key, field in advance(snapshot)["form"].items():
+                entered = submitted.get(key)
+                fields[field["label"]] = {
+                    "status": field["status"],
+                    "suggested": field["value"] if turns else "",
+                    "current": entered[:250] if isinstance(entered, str) else "",
+                }
+            answer, ids = agent.ask(query, fields, transcript, docs, history)
+            sources = [
+                source_map[key] for key in dict.fromkeys(x for x in ids if isinstance(x, str)) if key in source_map
+            ] if isinstance(ids, list) else []
+            with lock:
+                room["copilot"] = (room["copilot"] + [{"question": query, "answer": answer}])[-4:]
+            return jsonify(answer=answer, sources=sources)
+        except Exception as error:
+            app.logger.warning("Intake Copilot request failed (%s)", type(error).__name__)
+            abort(502, "Copilot could not answer right now. Check the proxy and try again.")
+        finally:
+            with lock:
+                room["copilot_busy"] = False
+
     @app.post("/api/intake/client/<room_id>/caption")
     @app.post("/api/intake/rooms/<room_id>/caption")
     def caption_intake(room_id):
@@ -335,6 +427,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 if (text and not room["ended"] and consent_revision == room["consent_revision"]
                         and attempt == room["call_attempt"]):
                     pending["turn"] = {"speaker": role, "text": text[:1200], "caption": True}
+                    pending["overlap"] = request.args.get("overlap") == "1"
             return jsonify(ok=True)
         finally:
             with lock:
@@ -342,8 +435,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 pending["ready"] = True
                 while room["caption_pending"] and room["caption_pending"][0]["ready"]:
                     segment = room["caption_pending"].popleft()
-                    if segment["turn"] and segment["consent_revision"] == room["consent_revision"]:
-                        room["turns"].append(segment["turn"])
+                    turn = segment["turn"]
+                    if turn and segment["consent_revision"] == room["consent_revision"]:
+                        if segment["overlap"]:
+                            previous = next((line["text"] for line in reversed(room["turns"])
+                                             if line.get("speaker") == turn["speaker"]), "")
+                            turn["text"] = trim_caption_overlap(previous, turn["text"])
+                        if turn["text"]:
+                            room["turns"].append(turn)
                 queue_agent(room)
 
     @app.post("/api/intake/client/<room_id>/transcribe")
@@ -370,8 +469,22 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
             app.logger.warning("Local speech model unavailable (%s)", type(error).__name__)
             abort(503, "Local transcription is unavailable. Type or paste your answer in the statement box.")
         try:
-            segments, _ = model.transcribe(io.BytesIO(data), language="en", vad_filter=True)
+            segments, _ = model.transcribe(
+                io.BytesIO(data), language="en", beam_size=5, vad_filter=True,
+                vad_parameters={"threshold": 0.35, "min_silence_duration_ms": 420, "speech_pad_ms": 400},
+                condition_on_previous_text=False,
+            )
             return " ".join(segment.text.strip() for segment in segments).strip()
         except Exception as error:
             app.logger.warning("Intake audio could not be transcribed (%s)", type(error).__name__)
             abort(400, "We could not transcribe the recording. Type or paste your answer in the statement box.")
+
+
+def trim_caption_overlap(previous, current):
+    first = re.findall(r"\w+", previous.casefold())
+    prefix = list(re.finditer(r"\w+", current, re.UNICODE))
+    second = [word.group().casefold() for word in prefix]
+    for length in range(min(5, len(first), len(second)), 0, -1):
+        if first[-length:] == second[:length]:
+            return current[prefix[length - 1].end():].lstrip(" ,.!?;:—-")
+    return current

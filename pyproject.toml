@@ -51,4 +51,5 @@ judicex_memory_os = [
     "templates/*.html",
     "templates/atti/*.json",
     "static/*.js",
+    "static/*.css",
 ]

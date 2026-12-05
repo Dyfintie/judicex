@@ -18,7 +18,7 @@ class _FakeModel:
         self.segments = segments or []
         self.error = error
 
-    def transcribe(self, stream, language, vad_filter):
+    def transcribe(self, stream, language, vad_filter, **decode_options):
         if self.error:
             raise self.error
         return [_Segment(text) for text in self.segments], {}
@@ -107,7 +107,7 @@ class IntakeTranscriptionTests(unittest.TestCase):
 
     @patch("judicex_memory_os.intake.speech_model")
     def test_ending_call_during_transcription_discards_result(self, model):
-        def finish_call(stream, language, vad_filter):
+        def finish_call(stream, language, vad_filter, **decode_options):
             self.lawyer.post(self.lawyer_room, json={"action": "end"})
             return [_Segment("Call already ended.")], {}
 

@@ -29,6 +29,8 @@ let captionConsentPending = false;
 let captionsAllowed = false;
 let finishingCaptions = false;
 let captionFailure = "";
+let copilotAvailable = false;
+let copilotBusy = false;
 
 async function requestJson(url, options = {}) {
   const response = await fetch(url, { cache: "no-store", ...options });
@@ -60,8 +62,13 @@ function roomRequest(body, suffix = "") {
 }
 
 function list(id, entries) {
-  byId(id).replaceChildren(...entries.map((entry) => {
+  const element = byId(id);
+  const content = JSON.stringify(entries);
+  if (element.dataset.content === content) return;
+  element.dataset.content = content;
+  element.replaceChildren(...entries.map((entry, index) => {
     const item = document.createElement("li");
+    if (id === "transcript") item.id = `transcript-turn-${index + 1}`;
     if (typeof entry === "string") {
       item.textContent = entry;
     } else {
@@ -69,9 +76,66 @@ function list(id, entries) {
       link.textContent = entry.filename;
       link.href = `/api/matter-documents/${encodeURIComponent(entry.document_id)}/download`;
       item.append(link);
+      if (entry.text_status) {
+        const state = document.createElement("small");
+        state.textContent = {
+          ready: "Text ready", needs_ocr: "Needs OCR", ocr_ready: "OCR ready",
+          ocr_partial: "First 6 pages read", unreadable: "Text unavailable",
+        }[entry.text_status];
+        item.append(state);
+      }
     }
     return item;
   }));
+}
+
+function updateQuestions(state, nextStep) {
+  const list = byId("next-questions");
+  if (!list) return;
+  const questions = state.follow_ups ?? (state.follow_up ? [state.follow_up] : []);
+  const count = byId("question-count");
+  count.hidden = !questions.length;
+  count.textContent = String(questions.length);
+  const signature = JSON.stringify([questions, nextStep]);
+  if (list.dataset.content === signature) return;
+  list.dataset.content = signature;
+  const items = questions.map(({ field, status, question }) => {
+    const item = document.createElement("li");
+    item.className = "question-card";
+    item.dataset.status = status;
+    const label = document.createElement("small");
+    label.textContent = status === "conflicting" ? `Clarify ${state.form[field].label.toLowerCase()}`
+      : state.form[field].label;
+    const text = document.createElement("span");
+    text.textContent = question;
+    item.append(label, text);
+    return item;
+  });
+  if (!items.length && nextStep) {
+    const item = document.createElement("li");
+    item.className = "panel-empty";
+    item.textContent = nextStep;
+    items.push(item);
+  }
+  list.replaceChildren(...items);
+}
+
+function updateReviewStates() {
+  let checked = 0;
+  for (const entry of formInputs.values()) {
+    const verified = !!entry.input.value && entry.verified === entry.input.value;
+    const state = verified ? "verified" : entry.status;
+    if (verified) checked++;
+    entry.row.dataset.status = state;
+    entry.badge.textContent = {
+      verified: "Checked", suggested: "Suggested", missing: entry.input.value ? "Entered" : "Missing",
+      conflicting: "Needs review",
+    }[state];
+    entry.check.textContent = verified ? "Undo" : "Check";
+    entry.check.setAttribute("aria-pressed", String(verified));
+    entry.check.disabled = !entry.input.value.trim();
+  }
+  if (byId("form-progress")) byId("form-progress").textContent = `${checked} of ${formInputs.size} checked`;
 }
 
 function updateForm(state) {
@@ -82,6 +146,7 @@ function updateForm(state) {
   };
   const nextStep = state.follow_up?.question || phaseText[state.phase] || "";
   if (byId("next-step").textContent !== nextStep) byId("next-step").textContent = nextStep;
+  updateQuestions(state, nextStep);
   list("transcript", state.turns.map((turn) => turn.speaker
     ? `${turn.speaker === "lawyer" ? "Lawyer" : "Client"} · ${turn.text}` : turn.text));
   const agentStatus = byId("intake-agent-status");
@@ -95,22 +160,55 @@ function updateForm(state) {
       local: "Local form suggestions are active.",
     }[state.agent_status];
   }
-  for (const [key, field] of Object.entries(state.form)) {
+  const fieldOrder = ["client", "other_party", "amount", "sent_date", "due_date"];
+  const entries = Object.entries(state.form).sort(([first], [second]) => fieldOrder.indexOf(first) - fieldOrder.indexOf(second));
+  for (const [key, field] of entries) {
     if (!formInputs.has(key)) {
+      const row = document.createElement("div");
+      row.className = "draft-field";
+      const heading = document.createElement("div");
+      heading.className = "field-heading";
+      const controls = document.createElement("div");
+      controls.className = "field-input";
       const input = document.createElement("input");
       input.id = `field-${key}`;
       input.maxLength = 250;
-      input.addEventListener("input", () => { input.dataset.edited = "true"; });
       const label = document.createElement("label");
       label.htmlFor = input.id;
       label.textContent = field.label;
+      const badge = document.createElement("span");
+      badge.className = "field-state";
+      const check = document.createElement("button");
+      check.type = "button";
+      check.className = "secondary";
+      check.setAttribute("aria-label", `Check ${field.label.toLowerCase()}`);
       const evidence = document.createElement("small");
+      evidence.className = "field-evidence";
       evidence.id = `source-${key}`;
       input.setAttribute("aria-describedby", evidence.id);
-      byId("form").append(label, input, evidence);
-      formInputs.set(key, { input, evidence });
+      heading.append(label, badge);
+      controls.append(input, check);
+      row.append(heading, controls, evidence);
+      byId("form").append(row);
+      const entry = { row, input, evidence, badge, check, verified: "", status: field.status, values: "" };
+      input.addEventListener("input", () => {
+        input.dataset.edited = "true";
+        entry.verified = "";
+        updateReviewStates();
+      });
+      check.addEventListener("click", () => {
+        entry.verified = entry.verified === input.value ? "" : input.value;
+        if (entry.verified) input.dataset.edited = "true";
+        updateReviewStates();
+      });
+      formInputs.set(key, entry);
     }
-    const { input, evidence } = formInputs.get(key);
+    const entry = formInputs.get(key);
+    const { input, evidence } = entry;
+    const values = field.candidates.map(({ value }) => value).sort().join("\n");
+    if (entry.values !== values && field.status === "conflicting") entry.verified = "";
+    entry.values = values;
+    entry.status = field.status;
     if (!input.dataset.edited && input !== document.activeElement) input.value = field.value;
     const citations = field.candidates.map(({ value, turns, quote }) => {
       const source = turns.length === 1 ? "statement" : "statements";
@@ -119,13 +217,82 @@ function updateForm(state) {
     const hints = field.hints.map(({ turn, text }) => `Statement ${turn}: ${text}`);
     const prompt = citations.length > 1
       ? "The statements disagree. Check the source and enter the confirmed value."
-      : field.question;
+      : "";
     evidence.textContent = [citations.join(" · "), prompt, ...hints].filter(Boolean).join(" — ");
   }
+  updateReviewStates();
+  copilotAvailable = Boolean(state.agent_configured);
+  updateCopilotControls();
   if (state.saved) {
     byId("saved").href = `/api/matter-documents/${encodeURIComponent(state.saved)}/download`;
     byId("saved").hidden = false;
   }
+}
+
+function updateCopilotControls() {
+  const disabled = !copilotAvailable || copilotBusy || !room;
+  for (const control of document.querySelectorAll("#copilot-send, #copilot-query, [data-query]")) {
+    control.disabled = disabled;
+  }
+}
+
+async function askCopilot(question) {
+  if (!question || copilotBusy || !copilotAvailable) return;
+  const log = byId("copilot-log");
+  const prompt = document.createElement("p");
+  prompt.className = "copilot-question";
+  prompt.textContent = question;
+  log.append(prompt);
+  byId("copilot-status").textContent = "Reviewing the consultation and uploaded files…";
+  copilotBusy = true;
+  updateCopilotControls();
+  const scroll = log.closest(".panel-scroll");
+  scroll.scrollTop = scroll.scrollHeight;
+  try {
+    const fields = Object.fromEntries([...formInputs].map(([key, { input }]) => [key, input.value]));
+    const response = await roomRequest({ query: question, fields }, "/copilot");
+    const answer = document.createElement("p");
+    answer.className = "copilot-answer";
+    answer.textContent = response.answer;
+    log.append(answer);
+    const citations = document.createElement("div");
+    citations.className = "copilot-citations";
+    for (const source of response.sources) {
+      const link = document.createElement("a");
+      link.textContent = `${source.id} · ${source.label}`;
+      if (source.document_id) {
+        link.href = `/api/matter-documents/${encodeURIComponent(source.document_id)}/download`;
+      } else {
+        link.href = `#transcript-turn-${source.turn}`;
+        link.addEventListener("click", () => {
+          const transcript = byId("transcript");
+          transcript.closest("details").open = true;
+        });
+      }
+      citations.append(link);
+    }
+    if (citations.childElementCount) log.append(citations);
+    scroll.scrollTop = scroll.scrollHeight;
+    byId("copilot-status").textContent = "";
+  } catch (error) {
+    byId("copilot-status").textContent = error.message;
+  } finally {
+    copilotBusy = false;
+    updateCopilotControls();
+    if (!ended) await poll();
+  }
+}
+
+byId("copilot-form")?.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const input = byId("copilot-query");
+  const question = input.value.trim();
+  if (!question) return;
+  input.value = "";
+  void askCopilot(question);
+});
+for (const shortcut of document.querySelectorAll("[data-query]")) {
+  shortcut.addEventListener("click", () => { void askCopilot(shortcut.dataset.query); });
 }
 
 function stopCall() {
@@ -156,6 +323,7 @@ function releaseMedia() {
   stream = null;
   byId("local").srcObject = null;
   byId("remote").srcObject = null;
+  byId("stage")?.removeAttribute("data-playing");
   byId("play-remote").hidden = true;
   updateMediaControls();
 }
@@ -192,7 +360,7 @@ async function startCaptions(context, media) {
       sending = sending.then(async () => {
         if (captionNode !== node) return;
         try {
-          await roomRequest(new Blob([data], { type: "audio/wav" }), "/caption");
+          await roomRequest(new Blob([data.bytes ?? data], { type: "audio/wav" }), data.overlap ? "/caption?overlap=1" : "/caption");
         } catch (error) {
           if (error.status !== 409) captionFailure = error.message;
         }
@@ -240,9 +408,17 @@ function updateCaptions(state) {
     : "Both participants must consent. Transcription and form suggestions run on the demo server.";
   const captions = byId("captions");
   if (captions.childElementCount !== state.captions.length) {
-    list("captions", state.captions.map(({ speaker, text }) => `${speaker === "lawyer" ? "Lawyer" : "Client"} · ${text}`));
-    captions.scrollTop = captions.scrollHeight;
+    const followLatest = captions.scrollHeight - captions.clientHeight - captions.scrollTop < 30;
+    captions.append(...state.captions.slice(captions.childElementCount).map(({ speaker, text }) => {
+      const line = document.createElement("li");
+      const label = document.createElement("strong");
+      label.textContent = speaker === "lawyer" ? "Lawyer: " : "Client: ";
+      line.append(label, document.createTextNode(text));
+      return line;
+    }));
+    if (followLatest) captions.scrollTop = captions.scrollHeight;
   }
+  if (byId("file-privacy")) byId("file-privacy").hidden = !state.agent_configured;
   if (state.ended) {
     byId("caption-status").textContent = "The live transcript has ended.";
   } else if (state.ending) {
@@ -317,6 +493,28 @@ async function playRemote() {
 }
 
 byId("play-remote").addEventListener("click", playRemote);
+byId("remote").addEventListener("playing", () => {
+  if (byId("remote").videoWidth) byId("stage")?.setAttribute("data-playing", "");
+});
+
+const fullscreen = byId("fullscreen");
+fullscreen?.addEventListener("click", async () => {
+  const stage = byId("stage");
+  if (document.fullscreenElement) {
+    await document.exitFullscreen();
+  } else if (stage.classList.contains("is-expanded")) {
+    stage.classList.remove("is-expanded");
+  } else {
+    try {
+      await stage.requestFullscreen();
+    } catch {
+      stage.classList.add("is-expanded");
+    }
+  }
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") byId("stage")?.classList.remove("is-expanded");
+});
 
 async function sendDescription(connection, type, attempt) {
   await connection.setLocalDescription(type === "offer" ? await connection.createOffer() : await connection.createAnswer());
@@ -362,6 +560,7 @@ async function poll() {
     if (ended || version !== pollVersion) return;
     rtcConfig = state.rtc_config || {};
     list("files", lawyer ? state.uploads : state.files);
+    if (byId("no-files")) byId("no-files").hidden = state.files.length > 0;
     if (lawyer) updateForm(state);
     if (state.ended) {
       updateCaptions(state);
@@ -415,7 +614,9 @@ byId("join").addEventListener("click", async () => {
     const video = rtcConfig.iceServers?.length
       ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }
       : true;
-    const media = await navigator.mediaDevices.getUserMedia({ video, audio: true });
+    const media = await navigator.mediaDevices.getUserMedia({
+      video, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
     if (ended || attempt !== callAttempt) {
       media.getTracks().forEach((track) => track.stop());
       return;
@@ -570,6 +771,29 @@ if (lawyer) {
   });
 } else if (room && invite) {
   byId("consent").addEventListener("change", updateClientActions);
+  const dropzone = byId("dropzone");
+  const file = byId("file");
+  const fileLabel = dropzone?.querySelector("label");
+  const defaultFileLabel = fileLabel?.textContent;
+  function showSelectedFile() {
+    if (fileLabel) fileLabel.textContent = file.files[0]?.name || defaultFileLabel;
+  }
+  file.addEventListener("change", showSelectedFile);
+  dropzone?.addEventListener("dragover", (event) => {
+    event.preventDefault();
+    dropzone.classList.add("is-dragging");
+  });
+  dropzone?.addEventListener("dragleave", () => dropzone.classList.remove("is-dragging"));
+  dropzone?.addEventListener("drop", (event) => {
+    event.preventDefault();
+    dropzone.classList.remove("is-dragging");
+    if (event.dataTransfer.files.length !== 1) {
+      status("Choose one file at a time.");
+      return;
+    }
+    file.files = event.dataTransfer.files;
+    showSelectedFile();
+  });
   byId("upload").addEventListener("submit", async (event) => {
     event.preventDefault();
     const selected = byId("file").files[0];
@@ -582,6 +806,7 @@ if (lawyer) {
     try {
       await roomRequest(form);
       byId("upload").reset();
+      showSelectedFile();
       status("File added to the lawyer’s matter.");
     } catch (error) {
       status(error.message);

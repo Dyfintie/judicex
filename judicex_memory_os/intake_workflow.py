@@ -12,10 +12,11 @@ class IntakeState(TypedDict, total=False):
     ended: bool
     saved: str | None
     agent_candidates: list[dict]
-    agent_question: dict[str, str]
+    agent_questions: dict[str, str]
     form: dict
     phase: str
     follow_up: dict[str, str] | None
+    follow_ups: list[dict[str, str]]
 
 
 def extract_fields(state: IntakeState) -> IntakeState:
@@ -23,20 +24,21 @@ def extract_fields(state: IntakeState) -> IntakeState:
 
 
 def select_next_step(state: IntakeState) -> IntakeState:
-    if state["saved"]:
-        return {"phase": "saved", "follow_up": None}
-    if state["ended"]:
-        return {"phase": "lawyer_review", "follow_up": None}
-    for status in ("conflicting", "missing"):
-        for key, field in state["form"].items():
-            if field["status"] == status:
-                agent_question = state.get("agent_question", {})
-                question = (agent_question.get("text") if agent_question.get("field") == key else None)
-                return {
-                    "phase": "collecting",
-                    "follow_up": {"field": key, "status": status, "question": question or field["question"]},
-                }
-    return {"phase": "ready_for_review", "follow_up": None}
+    if state["saved"] or state["ended"]:
+        phase = "saved" if state["saved"] else "lawyer_review"
+        return {"phase": phase, "follow_up": None, "follow_ups": []}
+    questions = state.get("agent_questions", {})
+    next_questions = [
+        {"field": key, "status": status, "question": questions.get(key) or field["question"]}
+        for status in ("conflicting", "missing")
+        for key, field in state["form"].items()
+        if field["status"] == status
+    ][:3]
+    return {
+        "phase": "collecting" if next_questions else "ready_for_review",
+        "follow_up": next_questions[0] if next_questions else None,
+        "follow_ups": next_questions,
+    }
 
 
 def run_intake(state: IntakeState) -> IntakeState:
