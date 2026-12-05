@@ -280,6 +280,19 @@ function stopCall() {
   releaseMedia();
   if (lawyer) {
     byId("save").disabled = false;
+    if (room && !location.hash.includes("room=")) {
+      history.replaceState(null, "", `${location.pathname}${location.search}#room=${encodeURIComponent(room)}`);
+    }
+    const feedback = byId("save-feedback");
+    if (feedback && !feedback.textContent) {
+      const pendingLabels = [...formInputs]
+        .filter(([, { input }]) => !input.value.trim())
+        .map(([key]) => key);
+      feedback.style.color = "#3a5368";
+      feedback.textContent = pendingLabels.length
+        ? "Call ended. Unresolved blank fields will be saved as Pending unless filled before saving."
+        : "Call ended. Verify all five fields and notes, then save the reviewed draft.";
+    }
   } else {
     byId("upload").querySelector("button").disabled = true;
     byId("consent").disabled = true;
@@ -839,17 +852,74 @@ if (lawyer) {
       status("Use your browser’s copy command to copy the selected link.");
     }
   });
+  const saveFeedback = document.createElement("p");
+  saveFeedback.id = "save-feedback";
+  saveFeedback.setAttribute("role", "status");
+  saveFeedback.setAttribute("aria-live", "polite");
+  saveFeedback.style.margin = "8px 0";
+  byId("saved")?.insertAdjacentElement("afterend", saveFeedback);
+
+  function setSaveFeedback(text, isError = false) {
+    saveFeedback.textContent = text || "";
+    saveFeedback.style.color = isError ? "#9b1c1c" : "#0f5132";
+  }
+
+  async function restoreSavedDraft(documentId) {
+    if (!documentId) return;
+    try {
+      const { document: doc } = await requestJson(`/api/matter-documents/${encodeURIComponent(documentId)}`);
+      const reviewed = doc?.metadata?.reviewed_fields || {};
+      for (const [key, { input }] of formInputs) {
+        const value = reviewed[key];
+        if (typeof value === "string") {
+          input.value = value === "Pending" ? "" : value;
+          input.dataset.edited = "true";
+        }
+      }
+      if (typeof doc?.metadata?.lawyer_notes === "string" && !byId("notes").value) {
+        byId("notes").value = doc.metadata.lawyer_notes;
+      }
+      byId("saved").href = `/api/matter-documents/${encodeURIComponent(documentId)}/download`;
+      byId("saved").hidden = false;
+      setSaveFeedback("Reviewed draft is saved in the selected matter.");
+    } catch {
+      // Non-fatal: the download link remains available from room state.
+    }
+  }
+
+  if (room) {
+    poll().then(async () => {
+      const state = await roomRequest().catch(() => null);
+      if (state?.saved) await restoreSavedDraft(state.saved);
+    });
+  }
+
   byId("save").addEventListener("click", async () => {
+    if (!room) {
+      return setSaveFeedback("Create an invitation and complete the consultation before saving.", true);
+    }
     byId("save").disabled = true;
+    setSaveFeedback("Saving reviewed draft to matter…");
     try {
       const fields = Object.fromEntries([...formInputs].map(([key, { input }]) => [key, input.value]));
-      const result = await roomRequest({ action: "save", fields, notes: byId("notes").value });
+      const result = await roomRequest({
+        action: "save",
+        matter_id: byId("matter").value || undefined,
+        fields,
+        notes: byId("notes").value,
+      });
+      if (!result?.ok || !result?.saved) {
+        throw new Error("The server did not confirm the saved draft.");
+      }
+      history.replaceState(null, "", `${location.pathname}${location.search}#room=${encodeURIComponent(room)}`);
       byId("saved").href = `/api/matter-documents/${encodeURIComponent(result.saved)}/download`;
       byId("saved").hidden = false;
       byId("next-step").textContent = "The reviewed draft is in the matter.";
       status("Reviewed draft saved to the matter.");
+      setSaveFeedback("Approved draft persisted to the selected matter. Use Open matter documents or Download reviewed draft to inspect it.");
     } catch (error) {
       status(error.message);
+      setSaveFeedback(error.message, true);
     } finally {
       byId("save").disabled = false;
     }
