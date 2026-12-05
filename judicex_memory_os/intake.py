@@ -29,6 +29,56 @@ def speech_model():
     return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True, num_workers=2)
 
 
+def _build_source_references(form, reviewed_fields):
+    """Build per-field source reference summaries and structured metadata for saved drafts."""
+    lines = []
+    references = {}
+    for key, (label, _, _) in FIELDS.items():
+        final_value = reviewed_fields[key]
+        extracted = form[key]
+        candidates = extracted.get("candidates", [])
+        hints = extracted.get("hints", [])
+        status_kind = extracted.get("status", "missing")
+        if final_value == "Pending":
+            if status_kind == "conflicting" and candidates:
+                cand_desc = "; ".join(
+                    f"“{c['value']}” (statement {', '.join(str(t) for t in c['turns'])})"
+                    for c in candidates
+                )
+                summary = f"Unresolved (Pending) — conflicting candidates: {cand_desc}"
+            elif hints:
+                hint_desc = "; ".join(f"statement {h['turn']}: {h['text']}" for h in hints)
+                summary = f"Unresolved (Pending) — {hint_desc}"
+            else:
+                summary = "Unresolved (Pending) — no matching client statement"
+        elif status_kind == "suggested" and candidates:
+            cand = candidates[0]
+            turns_str = ", ".join(str(t) for t in cand["turns"])
+            noun = "statement" if len(cand["turns"]) == 1 else "statements"
+            if final_value == cand["value"]:
+                summary = f"Confirmed suggestion from {noun} {turns_str} (“{cand['quote']}”)"
+            else:
+                summary = f"Corrected by lawyer to “{final_value}” (extracted “{cand['value']}” from {noun} {turns_str})"
+        elif status_kind == "conflicting" and candidates:
+            cand_desc = "; ".join(
+                f"“{c['value']}” (statement {', '.join(str(t) for t in c['turns'])})"
+                for c in candidates
+            )
+            summary = f"Conflict resolved by lawyer as “{final_value}” (candidates: {cand_desc})"
+        else:
+            summary = f"Entered manually by lawyer as “{final_value}” (no extracted candidate)"
+        lines.append(f"{label}: {summary}")
+        references[key] = {
+            "label": label,
+            "final_value": final_value,
+            "extracted_status": status_kind,
+            "candidates": candidates,
+            "hints": hints,
+            "summary": summary,
+        }
+    return lines, references
+
+
 def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
     from docx.opc.exceptions import OpcError
     from PIL import UnidentifiedImageError
@@ -260,18 +310,28 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
             elif action == "save" and role == "lawyer":
                 if not room["ended"]:
                     abort(409, "End the call before saving the reviewed intake.")
+                requested_matter = payload.get("matter_id")
+                if requested_matter is not None and str(requested_matter).strip() != room["matter_id"]:
+                    abort(400, "Selected matter does not match this consultation room.")
                 fields = payload.get("fields")
                 if not isinstance(fields, dict):
                     abort(400, "Send the reviewed intake fields.")
                 if any(not isinstance(fields.get(key), str) or len(fields[key]) > 250 for key in FIELDS):
                     abort(400, "Review the values before saving.")
-                notes = str(payload.get("notes", "")).strip()
+                raw_notes = payload.get("notes", "")
+                if raw_notes is not None and not isinstance(raw_notes, str):
+                    abort(400, "Review the lawyer notes before saving.")
+                notes = (raw_notes or "").strip()
                 if len(notes) > 2000:
                     abort(400, "Limit notes to 2,000 characters.")
                 if not any(value.strip() for key, value in fields.items() if key in FIELDS) and not notes:
                     abort(400, "Add a reviewed value or note.")
+                reviewed_fields = {key: fields[key].strip() or "Pending" for key in FIELDS}
+                unresolved_fields = [key for key in FIELDS if not fields[key].strip()]
+                review_form = advance(review_state(room))["form"]
+                source_lines, source_references = _build_source_references(review_form, reviewed_fields)
                 lines = ["Unpaid invoice intake — lawyer-reviewed draft", ""]
-                lines.extend(f"{label}: {fields[key].strip() or 'Pending'}" for key, (label, _, _) in FIELDS.items())
+                lines.extend(f"{label}: {reviewed_fields[key]}" for key, (label, _, _) in FIELDS.items())
                 lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files"])
                 lines.extend([upload["filename"] for upload in room["uploads"]] or ["No files uploaded."])
                 live_transcript = any(turn.get("caption") for turn in room["turns"])
@@ -284,15 +344,29 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                     for number, turn in enumerate(room["turns"], 1)
                 ]
                 lines.extend(statements or ["No statements shared."])
+                lines.extend(["", "Source references", *source_lines])
                 content = "\n".join(lines)
                 with store() as memory:
+                    if memory.get_matter(room["matter_id"]) is None:
+                        abort(409, "The matter could not save the intake.")
                     document_id = f"intake-{room_id}"
+                    if any(upload["document_id"] == document_id for upload in room["uploads"]):
+                        abort(409, "The matter could not save the intake.")
                     existing = memory.get_matter_document(document_id)
+                    if existing is not None and existing["matter_id"] != room["matter_id"]:
+                        abort(409, "The matter could not save the intake.")
                     if existing is None or existing["content"] != content:
                         result = memory.add_matter_document(
                             room["matter_id"], document_id=document_id,
                             title="Reviewed client intake", kind="draft", content=content,
-                            metadata={"intake_room": room_id},
+                            metadata={
+                                "intake_room": room_id,
+                                "reviewed_fields": reviewed_fields,
+                                "unresolved_fields": unresolved_fields,
+                                "lawyer_notes": notes,
+                                "uploaded_files": [upload["filename"] for upload in room["uploads"]],
+                                "source_references": source_references,
+                            },
                         )
                         if not result.get("document"):
                             abort(409, "The matter could not save the intake.")
