@@ -194,6 +194,10 @@ class IntakeClientPortalTests(unittest.TestCase):
             self.assertEqual([line["speaker"] for line in guest_state["captions"]], ["lawyer", "client"])
             self.assertEqual(lawyer_state["form"]["client"]["value"], "")
             self.assertEqual(lawyer_state["form"]["due_date"]["value"], "30 November 2026")
+            manual = {"action": "turn", "id": str(uuid4()), "consent": True, "text": "My name is Asha Rao."}
+            for _ in range(2):
+                self.assertEqual(client.post(guest_url, json=manual, headers=headers).status_code, 200)
+            self.assertEqual(len(lawyer.get(lawyer_url).json["turns"]), 3)
             self.assertEqual(lawyer.post(lawyer_url, json={"action": "end"}).status_code, 200)
             self.assertTrue(lawyer.get(lawyer_url).json["ending"])
             done = {"action": "caption_finished"}

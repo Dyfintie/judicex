@@ -3270,20 +3270,29 @@ async function restoreBackup() {
 }
 
 async function createPageMatter() {
+  const statusEl = document.getElementById("pageMatterStatus");
   const payload = {
     title: document.getElementById("pageMatterTitle")?.value.trim() || "",
     client_name: document.getElementById("pageMatterClient")?.value.trim() || "",
     area: document.getElementById("pageMatterArea")?.value.trim() || els.areaInput.value.trim() || "civile",
     summary: document.getElementById("pageMatterSummary")?.value.trim() || "",
   };
-  if (!payload.title) return;
-  const result = await api("/api/matters", {method: "POST", body: JSON.stringify(payload)});
-  state.matters = result.matters || [];
-  state.activeMatterId = result.matter.id;
-  renderMatterList();
-  renderActiveMatter();
-  await refreshMatterContext();
-  navigateView("dashboard");
+  if (!payload.title) {
+    if (statusEl) statusEl.textContent = "Enter a matter title.";
+    return;
+  }
+  if (statusEl) statusEl.textContent = "Creating matter…";
+  try {
+    const result = await api("/api/matters", {method: "POST", body: JSON.stringify(payload)});
+    state.matters = result.matters || [];
+    state.activeMatterId = result.matter.id;
+    renderMatterList();
+    renderActiveMatter();
+    await refreshMatterContext();
+    navigateView("dashboard");
+  } catch (error) {
+    if (statusEl) statusEl.textContent = error.message;
+  }
 }
 
 async function deletePageMatter(matterId) {

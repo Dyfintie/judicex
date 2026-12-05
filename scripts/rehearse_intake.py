@@ -82,10 +82,13 @@ def rehearse(base_url, *, sample=None, headed=False):
         lawyer.locator("#password").fill("demo-only")
         lawyer.get_by_role("button", name="Sign in").click()
         expect(lawyer.get_by_role("heading", name="Lawyer intake")).to_be_visible()
-        matter = workspace.request.post(base_url + "/api/matters", data={"title": MATTER}).json()["matter"]
-        lawyer.goto(base_url + "/intake", wait_until="domcontentloaded")
-        lawyer.select_option("#matter", label=MATTER)
-        documents_url = "/documents?" + urlencode({"matter": matter["id"]})
+        lawyer.get_by_role("button", name="New matter").click()
+        lawyer.get_by_label("Matter title").fill(MATTER)
+        lawyer.get_by_label("Client name").fill("Asha Rao")
+        lawyer.get_by_role("button", name="Create matter").click()
+        expect(lawyer.locator("#selected-matter-title")).to_have_text(MATTER)
+        matter_id = lawyer.locator("#matter").input_value()
+        documents_url = "/documents?" + urlencode({"matter": matter_id})
         expect(lawyer.locator("#matter-documents")).to_have_attribute("href", documents_url)
         lawyer.get_by_role("button", name="Create invitation").click()
         expect(lawyer.locator("#invite")).not_to_be_empty()
@@ -102,6 +105,10 @@ def rehearse(base_url, *, sample=None, headed=False):
         client.get_by_role("button", name="Share file with lawyer").click()
         attachment = lawyer.get_by_role("link", name=INVOICE.name)
         expect(attachment).to_be_visible()
+        lawyer.get_by_role("button", name=f"Preview {INVOICE.name}").click()
+        preview = lawyer.get_by_role("dialog")
+        expect(preview).to_contain_text("Payment due: 30 November 2026")
+        preview.get_by_role("button", name="Close").click()
         with lawyer.expect_download() as invoice:
             attachment.click()
         assert invoice.value.path().read_bytes() == INVOICE.read_bytes()
@@ -171,7 +178,8 @@ def rehearse(base_url, *, sample=None, headed=False):
         expect(lawyer.locator("#source-due_date")).to_contain_text("statement 3")
         expect(lawyer.locator("#source-due_date")).to_contain_text("statement 4")
 
-        lawyer.locator("#field-due_date").fill("30 November 2026")
+        lawyer.get_by_role("button", name="Use 30 November 2026").click()
+        expect(lawyer.locator("#field-due_date")).to_have_value("30 November 2026")
         lawyer.locator(".notes summary").click()
         lawyer.locator("#notes").fill("Checked the payment due date against INV-DEMO-041.")
         for page, initial in zip((lawyer, client), first_playback):
@@ -210,13 +218,18 @@ def rehearse(base_url, *, sample=None, headed=False):
             lawyer.locator("#saved").click()
         text = draft.value.path().read_text()
         assert "Payment due on: 30 November 2026" in text and "INV-DEMO-041" in text
-        docs = workspace.request.get(f"{base_url}/api/matters/{matter['id']}/documents").json()["documents"]
+        assert "Source references" in text and "Conflict resolved by lawyer" in text
+        lawyer.reload(wait_until="domcontentloaded")
+        expect(lawyer.locator("#status")).to_have_text("Reviewed draft loaded from the matter.")
+        expect(lawyer.locator("#field-due_date")).to_have_value("30 November 2026")
+        expect(lawyer.locator("#notes")).to_have_value("Checked the payment due date against INV-DEMO-041.")
+        docs = workspace.request.get(f"{base_url}/api/matters/{matter_id}/documents").json()["documents"]
         assert len(docs) == 2
         workspace.request.post(base_url + "/api/matters", data={"title": "Other matter"})
         with lawyer.expect_popup() as opened:
             lawyer.locator("#matter-documents").click()
         matter_page = opened.value
-        expect(matter_page.locator("#activeMatterMeta")).to_have_text(MATTER, timeout=20000)
+        expect(matter_page.locator("#activeMatterMeta")).to_have_text(f"{MATTER} · Asha Rao", timeout=20000)
         expect(matter_page.locator("#pageContent")).to_contain_text("Reviewed client intake")
         assert not errors, errors
         browser.close()

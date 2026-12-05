@@ -31,6 +31,9 @@ let finishingCaptions = false;
 let captionFailure = "";
 let copilotAvailable = false;
 let copilotBusy = false;
+let syncRoomMatter;
+let restoreSavedDraft;
+let previewRequest;
 
 async function requestJson(url, options = {}) {
   return readJsonResponse(await fetch(url, { cache: "no-store", ...options }));
@@ -84,19 +87,73 @@ function list(id, entries) {
       const link = document.createElement("a");
       link.textContent = entry.filename;
       link.href = `/api/matter-documents/${encodeURIComponent(entry.document_id)}/download`;
-      item.append(link);
+      const actions = document.createElement("div");
+      actions.className = "file-actions";
       if (entry.text_status) {
         const state = document.createElement("small");
         state.textContent = {
           ready: "Text ready", needs_ocr: "Needs OCR", ocr_ready: "OCR ready",
           ocr_partial: "First 6 pages read", unreadable: "Text unavailable",
         }[entry.text_status];
-        item.append(state);
+        actions.append(state);
       }
+      if (id === "files" && byId("invoice-preview")) {
+        const preview = document.createElement("button");
+        preview.type = "button";
+        preview.className = "secondary";
+        preview.textContent = "Preview";
+        preview.setAttribute("aria-label", `Preview ${entry.filename}`);
+        preview.addEventListener("click", () => { void openUploadPreview(entry); });
+        actions.append(preview);
+      }
+      item.append(link, actions);
     }
     return item;
   }));
 }
+
+async function openUploadPreview(entry) {
+  const dialog = byId("invoice-preview");
+  const title = byId("invoice-preview-title");
+  const content = byId("invoice-preview-body");
+  previewRequest?.abort();
+  const controller = new AbortController();
+  previewRequest = controller;
+  const url = `/api/matter-documents/${encodeURIComponent(entry.document_id)}`;
+  title.textContent = entry.filename;
+  byId("invoice-preview-download").href = `${url}/download`;
+  content.textContent = "Loading preview…";
+  if (!dialog.open) dialog.showModal();
+  try {
+    const { document: doc, preview } = await requestJson(`${url}/preview`, { signal: controller.signal });
+    const nodes = [];
+    if (preview.viewer === "pdf") {
+      const frame = document.createElement("iframe");
+      frame.src = `${url}/file`;
+      frame.title = entry.filename;
+      nodes.push(frame);
+    } else if (preview.viewer === "image") {
+      const image = document.createElement("img");
+      image.src = `${url}/file`;
+      image.alt = entry.filename;
+      nodes.push(image);
+    }
+    const text = doc.content?.trim();
+    if (text || !nodes.length) {
+      const excerpt = document.createElement("pre");
+      excerpt.textContent = text || "Use Download original to inspect the file.";
+      nodes.push(excerpt);
+    }
+    content.replaceChildren(...nodes);
+  } catch (error) {
+    if (!controller.signal.aborted) content.textContent = error.message;
+  }
+}
+
+byId("invoice-preview")?.addEventListener("close", () => {
+  previewRequest?.abort();
+  byId("invoice-preview-body").replaceChildren();
+});
 
 function updateQuestions(state, nextStep) {
   const list = byId("next-questions");
@@ -143,6 +200,7 @@ function updateReviewStates() {
     entry.check.textContent = verified ? "Undo" : "Check";
     entry.check.setAttribute("aria-pressed", String(verified));
     entry.check.disabled = !entry.input.value.trim();
+    entry.reset.hidden = entry.status !== "suggested" || entry.input.value === entry.suggestion;
   }
   if (byId("form-progress")) byId("form-progress").textContent = `${checked} of ${formInputs.size} checked`;
 }
@@ -197,9 +255,15 @@ function updateForm(state) {
       input.setAttribute("aria-describedby", evidence.id);
       heading.append(label, badge);
       controls.append(input, check);
-      row.append(heading, controls, evidence);
+      const candidates = document.createElement("div");
+      candidates.className = "field-options";
+      const reset = document.createElement("button");
+      reset.type = "button";
+      reset.className = "secondary";
+      reset.textContent = "Use suggestion";
+      row.append(heading, controls, evidence, candidates, reset);
       byId("form").append(row);
-      const entry = { row, input, evidence, badge, check, verified: "", status: field.status, values: "" };
+      const entry = { row, input, evidence, badge, check, candidates, reset, verified: "", status: field.status, values: "" };
       input.addEventListener("input", () => {
         input.dataset.edited = "true";
         entry.verified = "";
@@ -210,6 +274,12 @@ function updateForm(state) {
         if (entry.verified) input.dataset.edited = "true";
         updateReviewStates();
       });
+      reset.addEventListener("click", () => {
+        input.value = entry.suggestion;
+        delete input.dataset.edited;
+        entry.verified = "";
+        updateReviewStates();
+      });
       formInputs.set(key, entry);
     }
     const entry = formInputs.get(key);
@@ -218,6 +288,7 @@ function updateForm(state) {
     if (entry.values !== values && field.status === "conflicting") entry.verified = "";
     entry.values = values;
     entry.status = field.status;
+    entry.suggestion = field.value;
     if (!input.dataset.edited && input !== document.activeElement) input.value = field.value;
     const citations = field.candidates.map(({ value, turns, quote }) => {
       const source = turns.length === 1 ? "statement" : "statements";
@@ -228,6 +299,25 @@ function updateForm(state) {
       ? "The statements disagree. Check the source and enter the confirmed value."
       : "";
     evidence.textContent = [citations.join(" · "), prompt, ...hints].filter(Boolean).join(" — ");
+    const choices = field.status === "conflicting" ? field.candidates : [];
+    const signature = JSON.stringify(choices);
+    if (entry.candidates.dataset.content !== signature) {
+      entry.candidates.dataset.content = signature;
+      entry.candidates.replaceChildren(...choices.map(({ value, turns }) => {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "secondary";
+        button.textContent = `Use ${value}`;
+        button.title = `Source statements ${turns.join(", ")}`;
+        button.addEventListener("click", () => {
+          input.value = value;
+          input.dataset.edited = "true";
+          entry.verified = "";
+          updateReviewStates();
+        });
+        return button;
+      }));
+    }
   }
   updateReviewStates();
   copilotAvailable = Boolean(state.agent_configured);
@@ -419,7 +509,9 @@ async function startCaptions(context, media) {
     if (context !== captionContext || media !== stream || captionNode || ended || finishingCaptions
         || !captionsAllowed || !byId("live-consent").checked) return;
     captionSource = context.createMediaStreamSource(media);
-    const node = new AudioWorkletNode(context, "judicex-intake-audio", { numberOfOutputs: 1 });
+    const node = new AudioWorkletNode(context, "judicex-intake-audio", {
+      numberOfOutputs: 1, processorOptions: { includeOverlap: true },
+    });
     captionNode = node;
     node.port.onmessage = ({ data }) => {
       if (captionNode !== node) return;
@@ -636,10 +728,17 @@ async function poll() {
     rtcConfig = state.rtc_config || {};
     list("files", lawyer ? state.uploads : state.files);
     if (byId("no-files")) byId("no-files").hidden = state.files.length > 0;
-    if (lawyer) updateForm(state);
+    if (lawyer) {
+      syncRoomMatter?.(state.matter);
+      updateForm(state);
+    }
     if (state.ended) {
       updateCaptions(state);
       stopCall();
+      if (lawyer) {
+        if (state.saved && fragment.has("room")) await restoreSavedDraft?.(state.saved);
+        history.replaceState(null, "", `${location.pathname}${location.search}#room=${encodeURIComponent(room)}`);
+      }
       return;
     }
     const attempt = state.call_attempt ?? null;
@@ -785,39 +884,166 @@ window.addEventListener("pagehide", () => {
 });
 
 if (lawyer) {
+  const mattersById = new Map();
+  const matterSelect = byId("matter");
+  const toggleMatterForm = byId("new-matter-toggle");
+  const matterForm = byId("new-matter-form");
+  let creatingMatter = false;
+  let creatingRoom = false;
+
+  function setMatterStatus(message, error = false) {
+    const feedback = byId("matter-status");
+    if (!feedback) return;
+    feedback.textContent = message;
+    feedback.dataset.error = String(error);
+  }
+
   function updateMatterLink() {
-    const matterId = byId("matter").value;
+    const matterId = matterSelect.value;
+    const matter = mattersById.get(matterId);
     const link = byId("matter-documents");
     link.hidden = !matterId;
     if (matterId) link.href = `/documents?matter=${encodeURIComponent(matterId)}`;
-    byId("create").disabled = !matterId;
+    byId("create").disabled = !matterId || Boolean(room) || creatingMatter || creatingRoom;
+    const card = byId("selected-matter-card");
+    if (card) {
+      card.hidden = !matter;
+      if (matter) {
+        byId("selected-matter-title").textContent = matter.title;
+        byId("selected-matter-meta").textContent = [matter.client_name, matter.area, matter.status].filter(Boolean).join(" · ");
+        byId("selected-matter-summary").textContent = matter.summary || "";
+      }
+      byId("matter-empty").hidden = mattersById.size > 0;
+    }
   }
 
-  byId("matter").addEventListener("change", updateMatterLink);
-  requestJson("/api/state").then(({ matters }) => {
-    for (const matter of matters) byId("matter").add(new Option(matter.title, matter.id));
-    const wanted = new URLSearchParams(location.search).get("matter");
-    if (matters.some((matter) => matter.id === wanted)) byId("matter").value = wanted;
+  function rememberMatter(matter) {
+    if (!mattersById.has(matter.id)) matterSelect.add(new Option(matter.title, matter.id));
+    mattersById.set(matter.id, matter);
+  }
+
+  function showMatterForm(open) {
+    if (!matterForm) return;
+    matterForm.hidden = !open;
+    toggleMatterForm.setAttribute("aria-expanded", String(open));
+    if (open) byId("new-matter-title").focus();
+  }
+
+  syncRoomMatter = (matter) => {
+    if (matter?.id) {
+      rememberMatter(matter);
+      matterSelect.value = matter.id;
+    }
+    matterSelect.disabled = true;
+    if (toggleMatterForm) toggleMatterForm.disabled = true;
+    showMatterForm(false);
     updateMatterLink();
-  }).catch((error) => status(error.message));
-  byId("create").addEventListener("click", async () => {
+  };
+
+  restoreSavedDraft = async (id) => {
+    try {
+      const { document: draft } = await requestJson(`/api/matter-documents/${encodeURIComponent(id)}`);
+      const meta = draft.metadata || {};
+      if (meta.intake_room !== room || !meta.reviewed_fields) return;
+      for (const [key, entry] of formInputs) {
+        const value = meta.reviewed_fields[key];
+        if (typeof value === "string" && !entry.input.dataset.edited) {
+          entry.input.value = meta.unresolved_fields?.includes(key) ? "" : value;
+          entry.input.dataset.edited = "true";
+        }
+      }
+      if (!byId("notes").value && typeof meta.lawyer_notes === "string") byId("notes").value = meta.lawyer_notes;
+      updateReviewStates();
+      status("Reviewed draft loaded from the matter.");
+    } catch {
+      status("Draft values could not be loaded. Use Download reviewed draft to view the saved copy.");
+    }
+  };
+
+  matterSelect.addEventListener("change", () => {
+    setMatterStatus("");
+    updateMatterLink();
+  });
+  toggleMatterForm?.addEventListener("click", () => {
+    setMatterStatus("");
+    showMatterForm(matterForm.hidden);
+  });
+  byId("new-matter-cancel")?.addEventListener("click", () => {
+    matterForm.reset();
+    showMatterForm(false);
+    toggleMatterForm.focus();
+  });
+  matterForm?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (room || creatingMatter || creatingRoom) return;
+    const submit = byId("new-matter-submit");
+    const title = byId("new-matter-title").value.trim();
+    if (!title) {
+      setMatterStatus("Enter a matter title.", true);
+      return;
+    }
+    creatingMatter = true;
+    submit.disabled = true;
     byId("create").disabled = true;
+    setMatterStatus("Creating matter…");
+    try {
+      const { matter } = await requestJson("/api/matters", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title, client_name: byId("new-matter-client").value.trim(),
+          area: byId("new-matter-area").value.trim(), summary: byId("new-matter-summary").value.trim(),
+        }),
+      });
+      rememberMatter(matter);
+      matterSelect.value = matter.id;
+      matterForm.reset();
+      showMatterForm(false);
+      setMatterStatus("Matter created and selected.");
+      byId("create").focus();
+    } catch (error) {
+      setMatterStatus(error.message, true);
+    } finally {
+      creatingMatter = false;
+      submit.disabled = false;
+      updateMatterLink();
+    }
+  });
+
+  requestJson("/api/state").then(({ matters }) => {
+    for (const matter of matters) rememberMatter(matter);
+    const wanted = new URLSearchParams(location.search).get("matter");
+    if (mattersById.has(wanted)) matterSelect.value = wanted;
+    updateMatterLink();
+  }).catch((error) => status(error.message)).finally(() => {
+    if (room) poll();
+  });
+  byId("create").addEventListener("click", async () => {
+    const matterId = matterSelect.value;
+    if (!matterId || room || creatingMatter || creatingRoom) return;
+    creatingRoom = true;
+    byId("create").disabled = true;
+    matterSelect.disabled = true;
+    if (toggleMatterForm) toggleMatterForm.disabled = true;
     try {
       const result = await requestJson("/api/intake/rooms", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ matter_id: byId("matter").value }),
+        body: JSON.stringify({ matter_id: matterId }),
       });
       room = result.id;
       const client = new URL("/intake/client", location.origin);
       client.hash = new URLSearchParams({ room, key: result.invite }).toString();
       byId("invite").value = client;
       byId("invitation").hidden = false;
-      byId("matter").disabled = true;
+      syncRoomMatter(mattersById.get(matterId));
       status("Invitation ready. Share the private link with your client, then join the call.");
       poll();
     } catch (error) {
-      byId("create").disabled = false;
+      matterSelect.disabled = false;
+      if (toggleMatterForm) toggleMatterForm.disabled = false;
       status(error.message);
+    } finally {
+      creatingRoom = false;
+      updateMatterLink();
     }
   });
   byId("copy").addEventListener("click", async () => {
@@ -833,7 +1059,9 @@ if (lawyer) {
     byId("save").disabled = true;
     try {
       const fields = Object.fromEntries([...formInputs].map(([key, { input }]) => [key, input.value]));
-      const result = await roomRequest({ action: "save", fields, notes: byId("notes").value });
+      const result = await roomRequest({
+        action: "save", matter_id: matterSelect.value || undefined, fields, notes: byId("notes").value,
+      });
       byId("saved").href = `/api/matter-documents/${encodeURIComponent(result.saved)}/download`;
       byId("saved").hidden = false;
       byId("next-step").textContent = "The reviewed draft is in the matter.";

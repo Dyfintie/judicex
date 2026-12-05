@@ -1,6 +1,7 @@
 class IntakeAudio extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
+    this.includeOverlap = options.processorOptions?.includeOverlap;
     this.samples = new Float32Array(Math.ceil(sampleRate * 7.5));
     this.noise = 0.000002;
     this.reset();
@@ -42,7 +43,7 @@ class IntakeAudio extends AudioWorkletProcessor {
         const sample = Math.max(-1, Math.min(this.samples[i] * gain, 1));
         wav.setInt16(44 + i * 2, sample * 32767, true);
       }
-      this.port.postMessage({ bytes, overlap: this.overlap }, [bytes]);
+      this.port.postMessage(this.includeOverlap ? { bytes, overlap: this.overlap } : bytes, [bytes]);
       if (carry && this.silence < sampleRate * 0.18) {
         tail = Math.floor(sampleRate * 0.42);
         this.samples.copyWithin(0, this.length - tail, this.length);

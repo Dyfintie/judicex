@@ -21,10 +21,18 @@
     </div>
     {% if role == "lawyer" %}
     <div class="meeting-setup">
-      <div class="setup-row">
+      <div class="setup-row setup-actions">
         <select id="matter" aria-label="Matter"><option value="">Choose a matter</option></select>
+        <button id="new-matter-toggle" class="secondary" type="button" aria-controls="new-matter-form" aria-expanded="false">New matter</button>
         <button id="create" disabled>Create invitation</button>
       </div>
+      <div id="selected-matter-card" class="matter-card" hidden>
+        <strong id="selected-matter-title"></strong>
+        <small id="selected-matter-meta"></small>
+        <small id="selected-matter-summary"></small>
+      </div>
+      <p id="matter-empty" hidden>Create a matter to start a consultation.</p>
+      <p id="matter-status" role="status"></p>
       <div id="invitation" class="setup-row" hidden>
         <input id="invite" aria-label="Private client link" readonly>
         <button class="secondary" id="copy">Copy link</button>
@@ -32,6 +40,19 @@
     </div>
     {% endif %}
   </div>
+
+  {% if role == "lawyer" %}
+  <form id="new-matter-form" class="new-matter-form" hidden>
+    <label for="new-matter-title">Matter title<input id="new-matter-title" maxlength="200" required></label>
+    <label for="new-matter-client">Client name<input id="new-matter-client" maxlength="120"></label>
+    <label for="new-matter-area">Area<input id="new-matter-area" maxlength="80" placeholder="civil"></label>
+    <label for="new-matter-summary">Summary<input id="new-matter-summary" maxlength="400"></label>
+    <div>
+      <button id="new-matter-submit" type="submit">Create matter</button>
+      <button id="new-matter-cancel" class="secondary" type="button">Cancel</button>
+    </div>
+  </form>
+  {% endif %}
 
   <div class="workspace-grid">
     <section class="call" aria-label="Video call">
@@ -74,7 +95,7 @@
           <ol id="next-questions" class="questions"><li class="panel-empty">Suggested questions appear here as the intake starts.</li></ol>
         </section>
         <section class="panel-section">
-          <div class="section-heading"><h3>Intake form</h3><span id="form-progress" class="counter">0 of 5 checked</span></div>
+          <div class="section-heading" id="review-summary"><h3>Intake form</h3><span id="form-progress" class="counter">0 of 5 checked</span></div>
           <div id="form" class="draft-form"></div>
           <details class="notes">
             <summary>Lawyer notes</summary>
@@ -163,6 +184,16 @@
     </details>
     {% endif %}
   </section>
+  {% if role == "lawyer" %}
+  <dialog id="invoice-preview" class="invoice-preview" aria-labelledby="invoice-preview-title">
+    <header class="preview-header">
+      <h2 id="invoice-preview-title">Document preview</h2>
+      <a id="invoice-preview-download">Download original</a>
+      <form method="dialog"><button class="secondary" type="submit">Close</button></form>
+    </header>
+    <div id="invoice-preview-body"></div>
+  </dialog>
+  {% endif %}
 </main>
 </body>
 </html>
