@@ -120,7 +120,10 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             abort(400, "Choose an existing matter.")
-        matter_id = str(payload.get("matter_id", ""))
+        raw_matter_id = payload.get("matter_id")
+        matter_id = raw_matter_id.strip() if isinstance(raw_matter_id, str) else ""
+        if not matter_id:
+            abort(400, "Choose an existing matter.")
         with store() as memory:
             if memory.get_matter(matter_id) is None:
                 abort(404, "Choose an existing matter.")
@@ -158,7 +161,26 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 data["ending"] = room["closing_at"] is not None
                 data["agent_configured"] = agent is not None
                 if role == "lawyer":
-                    data.update(advance(review_state(room)), uploads=room["uploads"], agent_status=room["agent_status"])
+                    with store() as memory:
+                        matter = memory.get_matter(room["matter_id"])
+                    matter_info = (
+                        {
+                            "id": matter["id"],
+                            "title": matter["title"],
+                            "client_name": matter["client_name"],
+                            "area": matter["area"],
+                            "status": matter["status"],
+                            "summary": matter["summary"],
+                        }
+                        if matter
+                        else None
+                    )
+                    data.update(
+                        advance(review_state(room)),
+                        uploads=room["uploads"],
+                        agent_status=room["agent_status"],
+                        matter=matter_info,
+                    )
                 return jsonify(data)
 
             payload = request.get_json(silent=True)
@@ -231,6 +253,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 if suffix == ".pdf" and b"%PDF-" not in data[:1024]:
                     abort(422, "This file could not be opened. Check the file and try again.")
                 with tempfile.TemporaryDirectory() as tmp, store() as memory:
+                    if memory.get_matter(room["matter_id"]) is None:
+                        abort(409, "The matter could not accept the upload.")
                     path = Path(tmp) / filename
                     path.write_bytes(data)
                     try:
