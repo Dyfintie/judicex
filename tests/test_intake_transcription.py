@@ -105,6 +105,15 @@ class IntakeTranscriptionTests(unittest.TestCase):
         self.lawyer.post(self.lawyer_room, json={"action": "end"})
         self.assertEqual(self.post_audio().status_code, 409)
 
+    @patch("judicex_memory_os.intake.speech_model")
+    def test_ending_call_during_transcription_discards_result(self, model):
+        def finish_call(stream, language, vad_filter):
+            self.lawyer.post(self.lawyer_room, json={"action": "end"})
+            return [_Segment("Call already ended.")], {}
+
+        model.return_value.transcribe.side_effect = finish_call
+        self.assertEqual(self.post_audio().status_code, 409)
+
     def test_client_page_exposes_manual_entry_fallback(self):
         page = self.client.get("/intake/client")
         self.assertEqual(page.status_code, 200)

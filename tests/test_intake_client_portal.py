@@ -41,6 +41,7 @@ class IntakeClientPortalTests(unittest.TestCase):
             # Client portal page opens without lawyer login and includes consent & upload controls.
             portal_html = client.get("/intake/client")
             self.assertEqual(portal_html.status_code, 200)
+            self.assertTrue(portal_html.cache_control.no_store)
             self.assertIn(b'id="consent"', portal_html.data)
             self.assertIn(b'id="upload"', portal_html.data)
 
@@ -54,6 +55,7 @@ class IntakeClientPortalTests(unittest.TestCase):
             # Valid invite token grants access to client room state without exposing lawyer-only fields.
             guest_state = client.get(guest_room, headers=headers)
             self.assertEqual(guest_state.status_code, 200)
+            self.assertTrue(guest_state.cache_control.no_store)
             self.assertEqual(guest_state.json["files"], [])
             self.assertNotIn("turns", guest_state.json)
             self.assertNotIn("uploads", guest_state.json)
@@ -106,6 +108,14 @@ class IntakeClientPortalTests(unittest.TestCase):
                 data={"action": "upload", "file": (io.BytesIO(b""), "empty.txt")},
             )
             self.assertEqual(empty_file.status_code, 400)
+
+            unreadable = client.post(
+                guest_room,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(b"Fictional text, not a PDF"), "broken.pdf")},
+            )
+            self.assertEqual(unreadable.status_code, 422)
+            self.assertEqual(lawyer.get(lawyer_room).json["files"], [])
 
             # Client uploads the sample invoice before joining video or checking statement consent.
             invoice_bytes = (

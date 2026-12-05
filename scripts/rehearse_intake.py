@@ -1,0 +1,196 @@
+"""Rehearse Judicex intake in two Firefox sessions with fictional data."""
+
+from __future__ import annotations
+
+import argparse
+import base64
+import os
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from unittest.mock import patch
+from urllib.parse import parse_qs, urlencode, urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+from werkzeug.serving import make_server
+
+from judicex_memory_os.web_app import create_app
+
+
+INVOICE = Path(__file__).resolve().parents[1] / "examples" / "dti_invoice.txt"
+MATTER = "Asha Rao — unpaid invoice"
+STORY = [
+    "My name is Asha Rao.",
+    "I sent the invoice to Northstar Studio on 12 November 2026 for 18,000 rupees.",
+    "Payment was due on 30 November 2026.",
+]
+
+
+def supply_microphone_audio(client, sample):
+    if not sample:
+        return
+    client.evaluate("""encoded => {
+      const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async options => {
+        const context = new AudioContext();
+        await context.resume();
+        const stream = await getUserMedia(options);
+        for (const track of stream.getAudioTracks()) {
+          stream.removeTrack(track);
+          track.stop();
+        }
+        const destination = context.createMediaStreamDestination();
+        stream.addTrack(destination.stream.getAudioTracks()[0]);
+        const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+        const audio = await context.decodeAudioData(bytes.buffer);
+        window.playRehearsalAnswer = () => new Promise(resolve => {
+          const source = context.createBufferSource();
+          source.buffer = audio;
+          source.connect(destination);
+          source.onended = resolve;
+          source.start();
+        });
+        return stream;
+      };
+    }""", base64.b64encode(sample.read_bytes()).decode())
+
+
+def rehearse(base_url, *, sample=None):
+    with sync_playwright() as playwright:
+        browser = playwright.firefox.launch(
+            executable_path=os.getenv("JUDICEX_FIREFOX_EXECUTABLE") or None,
+            firefox_user_prefs={
+                "media.navigator.streams.fake": True,
+                "media.navigator.permission.disabled": True,
+                "media.autoplay.default": 0,
+                "media.peerconnection.ice.loopback": True,
+            },
+        )
+        workspace = browser.new_context(accept_downloads=True)
+        guest = browser.new_context()
+        lawyer, client = workspace.new_page(), guest.new_page()
+        errors = []
+        for page in (lawyer, client):
+            page.on("pageerror", lambda error: errors.append(str(error)))
+
+        lawyer.goto(base_url + "/intake")
+        lawyer.locator("#password").fill("demo-only")
+        lawyer.get_by_role("button", name="Sign in").click()
+        expect(lawyer.get_by_role("heading", name="Lawyer intake")).to_be_visible()
+        matter = workspace.request.post(base_url + "/api/matters", data={"title": MATTER}).json()["matter"]
+        lawyer.goto(base_url + "/intake", wait_until="domcontentloaded")
+        lawyer.select_option("#matter", label=MATTER)
+        documents_url = "/documents?" + urlencode({"matter": matter["id"]})
+        expect(lawyer.locator("#matter-documents")).to_have_attribute("href", documents_url)
+        lawyer.get_by_role("button", name="Create invitation").click()
+        expect(lawyer.locator("#invite")).not_to_be_empty()
+        invite = lawyer.locator("#invite").input_value()
+        room_id = parse_qs(urlsplit(invite).fragment)["room"][0]
+        assert guest.request.get(f"{base_url}/api/intake/client/{room_id}").status == 404
+        assert guest.request.get(f"{base_url}/api/intake/rooms/{room_id}").status == 401
+
+        client.goto(invite)
+        supply_microphone_audio(client, sample)
+        expect(client.get_by_role("button", name="Share statement")).to_be_disabled()
+        client.locator("#file").set_input_files(INVOICE)
+        client.get_by_role("button", name="Share file with lawyer").click()
+        attachment = lawyer.get_by_role("link", name=INVOICE.name)
+        expect(attachment).to_be_visible()
+        with lawyer.expect_download() as invoice:
+            attachment.click()
+        assert invoice.value.path().read_bytes() == INVOICE.read_bytes()
+        attachment_path = attachment.get_attribute("href")
+        assert guest.request.get(base_url + attachment_path).status == 401
+
+        lawyer.locator("#join").click()
+        client.locator("#join").click(timeout=15000)
+        for page in (lawyer, client):
+            expect(page.locator("#status")).to_have_text("Video call connected.", timeout=20000)
+            page.wait_for_function("""() => {
+              const video = document.querySelector('#remote');
+              return video.videoWidth > 0 && video.srcObject?.getAudioTracks().length === 1;
+            }""", timeout=15000)
+        client.locator("#consent").check()
+        client.get_by_role("button", name="Mute mic").click()
+        expect(client.get_by_role("button", name="Record my answer")).to_be_disabled()
+        assert not client.locator("#local").evaluate("(video) => video.srcObject.getAudioTracks()[0].enabled")
+        client.get_by_role("button", name="Unmute mic").click()
+        lawyer.get_by_role("button", name="Turn camera off").click()
+        assert not lawyer.locator("#local").evaluate("(video) => video.srcObject.getVideoTracks()[0].enabled")
+        lawyer.get_by_role("button", name="Turn camera on").click()
+
+        def share(statement):
+            client.locator("#turn").fill(statement)
+            client.get_by_role("button", name="Share statement").click()
+            expect(client.locator("#turn")).to_be_empty()
+
+        for line in STORY[:2]:
+            share(line)
+        expect(lawyer.locator("#field-other_party")).to_have_value("Northstar Studio")
+        expect(lawyer.locator("#field-amount")).to_have_value("18,000 rupees")
+        expect(lawyer.locator("#field-due_date")).to_be_empty()
+        expect(lawyer.locator("#next-step")).to_have_text("What was the payment due date?")
+
+        if sample:
+            client.get_by_role("button", name="Record my answer").click()
+            client.evaluate("() => window.playRehearsalAnswer()")
+            client.get_by_role("button", name="Stop and transcribe").click()
+            expect(client.locator("#turn")).to_have_value(re.compile(r"November.*2026", re.I), timeout=40000)
+        share(STORY[2])
+        expect(lawyer.locator("#field-due_date")).to_have_value("30 November 2026")
+        share("Payment was due on 5 December 2026.")
+        expect(lawyer.locator("#field-due_date")).to_be_empty()
+        expect(lawyer.locator("#source-due_date")).to_contain_text("The statements disagree")
+        expect(lawyer.locator("#source-due_date")).to_contain_text("statement 3")
+        expect(lawyer.locator("#source-due_date")).to_contain_text("statement 4")
+
+        lawyer.locator("#field-due_date").fill("30 November 2026")
+        lawyer.locator("#notes").fill("Checked the payment due date against INV-DEMO-041.")
+        lawyer.locator("#end").click()
+        expect(client.locator("#status")).to_contain_text("The consultation has ended.")
+        for page in (lawyer, client):
+            assert page.locator("#local").evaluate("(video) => video.srcObject === null")
+        lawyer.locator("#save").click()
+        expect(lawyer.locator("#status")).to_have_text("Reviewed draft saved to the matter.")
+        with lawyer.expect_download() as draft:
+            lawyer.locator("#saved").click()
+        text = draft.value.path().read_text()
+        assert "Payment due on: 30 November 2026" in text and "INV-DEMO-041" in text
+        docs = workspace.request.get(f"{base_url}/api/matters/{matter['id']}/documents").json()["documents"]
+        assert len(docs) == 2
+        workspace.request.post(base_url + "/api/matters", data={"title": "Other matter"})
+        with lawyer.expect_popup() as opened:
+            lawyer.locator("#matter-documents").click()
+        matter_page = opened.value
+        expect(matter_page.locator("#activeMatterMeta")).to_have_text(MATTER, timeout=20000)
+        expect(matter_page.locator("#pageContent")).to_contain_text("Reviewed client intake")
+        assert not errors, errors
+        browser.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--langgraph", action="store_true")
+    parser.add_argument("--speech-sample", type=Path, help="WAV saying the payment was due on November 30, 2026")
+    args = parser.parse_args()
+    with TemporaryDirectory() as work, patch.dict(os.environ, {
+        "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",
+        "JUDICEX_INTAKE_WORKFLOW": "langgraph" if args.langgraph else "",
+    }):
+        app = create_app(db_path=Path(work) / "intake.db")
+        server = make_server("127.0.0.1", 0, app, threaded=True)
+        runner = Thread(target=server.serve_forever, daemon=True)
+        runner.start()
+        try:
+            rehearse(f"http://127.0.0.1:{server.server_port}", sample=args.speech_sample)
+        finally:
+            server.shutdown()
+            runner.join()
+            server.server_close()
+    speech = "local speech and typed fallback" if args.speech_sample else "typed statements"
+    print(f"Passed Firefox rehearsal with {speech}: invite, upload isolation, WebRTC, review, and saved draft.")
+
+
+if __name__ == "__main__":
+    main()

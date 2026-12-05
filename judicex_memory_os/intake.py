@@ -10,6 +10,7 @@ from pathlib import Path
 from secrets import compare_digest, token_urlsafe
 from threading import Lock
 from time import monotonic
+from zipfile import BadZipFile
 
 from flask import abort, jsonify, render_template, request
 
@@ -25,6 +26,10 @@ def speech_model():
 
 
 def register_intake(app, store, *, use_langgraph=False):
+    from docx.opc.exceptions import OpcError
+    from PIL import UnidentifiedImageError
+    from pypdf.errors import PyPdfError
+
     advance = build_langgraph_runner() if use_langgraph else run_intake
     rooms = {}
     lock = Lock()
@@ -39,6 +44,13 @@ def register_intake(app, store, *, use_langgraph=False):
             if not compare_digest(provided, expected):
                 abort(404, "Intake room expired or was not found.")
         return room
+
+    @app.after_request
+    def prevent_intake_caching(response):
+        path = request.path
+        if path in {"/intake", "/intake/client"} or path.startswith("/api/intake/"):
+            response.cache_control.no_store = True
+        return response
 
     @app.get("/intake")
     def intake_lawyer():
@@ -109,20 +121,26 @@ def register_intake(app, store, *, use_langgraph=False):
             elif action == "upload" and role == "client":
                 upload = request.files.get("file")
                 filename = Path((upload.filename or "").replace("\\", "/")).name if upload else ""
-                if Path(filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
+                suffix = Path(filename).suffix.lower()
+                if suffix not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
                     abort(400, "Choose a PDF, DOCX, TXT, PNG or JPEG file.")
                 if len(room["uploads"]) >= 10:
                     abort(409, "This room already has ten uploads.")
                 data = upload.stream.read(8 * 1024 * 1024 + 1)
                 if not data or len(data) > 8 * 1024 * 1024:
                     abort(400, "Choose a file that contains data and is no larger than 8 MiB.")
+                if suffix == ".pdf" and b"%PDF-" not in data[:1024]:
+                    abort(422, "This file could not be opened. Check the file and try again.")
                 with tempfile.TemporaryDirectory() as tmp, store() as memory:
                     path = Path(tmp) / filename
                     path.write_bytes(data)
-                    result = memory.add_matter_document_file(
-                        room["matter_id"], path, title=path.stem,
-                        metadata={"uploaded_filename": filename, "intake_room": room_id},
-                    )
+                    try:
+                        result = memory.add_matter_document_file(
+                            room["matter_id"], path, title=path.stem,
+                            metadata={"uploaded_filename": filename, "intake_room": room_id},
+                        )
+                    except (ValueError, PyPdfError, OpcError, BadZipFile, UnidentifiedImageError):
+                        abort(422, "This file could not be opened. Check the file and try again.")
                 document = result.get("document")
                 if not document:
                     abort(409, "The matter could not accept the upload.")
@@ -199,4 +217,7 @@ def register_intake(app, store, *, use_langgraph=False):
         except Exception as error:
             app.logger.warning("Intake audio could not be transcribed (%s)", type(error).__name__)
             abort(400, "We could not transcribe the recording. Type or paste your answer in the statement box.")
+        with lock:
+            if room_for(room_id, "client")["ended"]:
+                abort(409, "This call has ended.")
         return jsonify(text=text)

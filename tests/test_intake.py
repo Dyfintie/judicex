@@ -77,11 +77,11 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(saved.status_code, 200)
             self.assertEqual(lawyer.get(lawyer_room).json["phase"], "saved")
             self.assertEqual(lawyer.post(lawyer_room, json=reviewed).json, saved.json)
-            downloaded = lawyer.get(f"/api/matter-documents/{saved.json['saved']}/download")
-            self.assertIn(b"Payment due on: 30 November 2026", downloaded.data)
-            self.assertIn(b"Invoice amount: Pending", downloaded.data)
-            self.assertIn(b"Lawyer notes\nNo notes added.", downloaded.data)
-            self.assertIn(b"Uploaded files\ninvoice.txt", downloaded.data)
-            self.assertIn(b"Client statements\n1. My name is Asha Rao.", downloaded.data)
+            with lawyer.get(f"/api/matter-documents/{saved.json['saved']}/download") as downloaded:
+                self.assertIn(b"Payment due on: 30 November 2026", downloaded.data)
+                self.assertIn(b"Invoice amount: Pending", downloaded.data)
+                self.assertIn(b"Lawyer notes\nNo notes added.", downloaded.data)
+                self.assertIn(b"Uploaded files\ninvoice.txt", downloaded.data)
+                self.assertIn(b"Client statements\n1. My name is Asha Rao.", downloaded.data)
             docs = lawyer.get(f"/api/matters/{matter_id}/documents").json["documents"]
             self.assertEqual(len(docs), 2)
