@@ -145,12 +145,12 @@ def register_intake(app, store):
                 upload = request.files.get("file")
                 filename = Path(upload.filename or "").name if upload else ""
                 if Path(filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
-                    abort(400, "Select a PDF, DOCX, text file, or image.")
+                    abort(400, "Choose a PDF, DOCX, TXT, PNG or JPEG file.")
                 if len(room["files"]) >= 10:
                     abort(409, "This room already has ten uploads.")
                 data = upload.stream.read(8 * 1024 * 1024 + 1)
                 if not data or len(data) > 8 * 1024 * 1024:
-                    abort(400, "Choose a nonempty file smaller than 8 MB.")
+                    abort(400, "Choose a file that contains data and is no larger than 8 MiB.")
                 with tempfile.TemporaryDirectory() as tmp, store() as memory:
                     path = Path(tmp) / filename
                     path.write_bytes(data)
@@ -163,12 +163,12 @@ def register_intake(app, store):
                 room["files"].append(filename)
             elif action == "turn" and role == "client":
                 if payload.get("consent") is not True:
-                    abort(400, "Confirm consent before adding a transcript.")
+                    abort(400, "Check the consent box before sharing your statement.")
                 raw = payload.get("text")
                 line = raw.strip() if isinstance(raw, str) else ""
                 turn_id = str(payload.get("id", ""))
                 if not line or len(line) > 1200 or not re.fullmatch(r"[a-f0-9-]{36}", turn_id):
-                    abort(400, "Enter a transcript turn of up to 1,200 characters.")
+                    abort(400, "Enter a statement of up to 1,200 characters.")
                 if any(turn["id"] == turn_id for turn in room["turns"]):
                     return jsonify(ok=True)
                 if len(room["turns"]) >= 80:
@@ -189,10 +189,11 @@ def register_intake(app, store):
                     abort(400, "Add a reviewed value or note.")
                 lines = ["Unpaid invoice intake — lawyer-reviewed draft", ""]
                 lines.extend(f"{label}: {fields[key].strip() or 'Pending'}" for key, (label, _, _) in FIELDS.items())
-                lines.extend(["", "Lawyer notes", notes or "None.", "", "Uploaded files", *room["files"]])
-                lines.extend(["", "Client statements", *(
-                    f"{number}. {turn['text']}" for number, turn in enumerate(room["turns"], 1)
-                )])
+                lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files"])
+                lines.extend(room["files"] or ["No files uploaded."])
+                lines.extend(["", "Client statements"])
+                statements = [f"{number}. {turn['text']}" for number, turn in enumerate(room["turns"], 1)]
+                lines.extend(statements or ["No statements shared."])
                 content = "\n".join(lines)
                 with store() as memory:
                     document_id = f"intake-{room_id}"
@@ -217,16 +218,16 @@ def register_intake(app, store):
                 abort(409, "This call has ended.")
         audio = request.files.get("audio")
         if request.form.get("consent") != "yes" or not audio:
-            abort(400, "Confirm consent and record a client turn.")
+            abort(400, "Check the consent box and record your answer.")
         data = audio.stream.read(3 * 1024 * 1024 + 1)
         if not data or len(data) > 3 * 1024 * 1024:
-            abort(400, "Record a shorter turn.")
+            abort(400, "Record a shorter answer or type your statement.")
         try:
             model = speech_model()
         except (ImportError, OSError, ValueError, RuntimeError):
-            abort(503, "Local speech model is unavailable. Paste or type the client's words.")
+            abort(503, "Local transcription is unavailable. Type or paste your answer in the statement box.")
         try:
             segments, _ = model.transcribe(io.BytesIO(data), language="en", vad_filter=True)
             return jsonify(text=" ".join(segment.text.strip() for segment in segments).strip())
         except (OSError, ValueError, RuntimeError):
-            abort(400, "The audio could not be transcribed. Paste or type the client's words.")
+            abort(400, "We could not transcribe the recording. Type or paste your answer in the statement box.")

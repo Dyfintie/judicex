@@ -30,7 +30,7 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
 #transcript { max-height: 210px; overflow-y: auto; padding-left: 24px; }
 #transcript li { margin-bottom: 7px; overflow-wrap: anywhere; }
 #status { min-height: 1.5em; }
-#saved { display: inline-block; margin: 8px 0; }
+#saved:not([hidden]) { display: inline-block; margin: 8px 0; }
 @media (max-width: 770px) { .grid { grid-template-columns: 1fr; } body { padding: 12px; } }
 </style>
 <script defer src="{{ url_for('static', filename='intake.js') }}"></script>
@@ -72,8 +72,9 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
     {% if role == "client" %}
     <form id="upload">
       <label for="file">Invoice or supporting document</label>
-      <input id="file" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" required>
-      <button>Upload to lawyer</button>
+      <small id="file-help">Choose a PDF, DOCX, TXT, PNG or JPEG file up to 8 MiB.</small>
+      <input id="file" aria-describedby="file-help" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" required>
+      <button>Share file with lawyer</button>
     </form>
     {% endif %}
     <ul id="files"></ul>
@@ -81,7 +82,7 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
   {% if role == "lawyer" %}
   <article>
     <h2>Review intake draft</h2>
-    <p>Check each suggestion against its client statement. Edit or leave unresolved fields blank.</p>
+    <p>Check each suggested value against the numbered client statements and uploaded invoice. Leave anything you cannot confirm blank. It will appear as “Pending” in the saved draft.</p>
     <div id="form"></div>
     <label for="notes">Lawyer notes</label>
     <textarea id="notes" rows="3" maxlength="2000"></textarea>
@@ -93,10 +94,10 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
   {% else %}
   <article>
     <h2>Share details from the call</h2>
-    <label><input id="consent" type="checkbox"> I agree to share selected statements with my lawyer for intake.</label>
-    <p>Record one answer at a time for local transcription, or enter the words manually. Check the text before sharing it.</p>
-    <button id="record" class="secondary" disabled>Transcribe my next answer</button>
-    <label for="turn">Statement</label>
+    <label><input id="consent" type="checkbox"> I agree to share the statements I select with my lawyer.</label>
+    <p>Type your answer below, or join the call to record one answer at a time. Recordings go to the local demo server for transcription. You can edit the text before you choose “Share statement”.</p>
+    <button id="record" class="secondary" disabled>Record my answer</button>
+    <label for="turn">Your statement</label>
     <textarea id="turn" rows="5" maxlength="1200"></textarea>
     <button id="share" disabled>Share statement</button>
   </article>

@@ -29,6 +29,13 @@ class IntakeTests(unittest.TestCase):
             })
             self.assertEqual(upload.status_code, 200)
 
+            with patch("judicex_memory_os.intake.speech_model", side_effect=ImportError):
+                fallback = client.post(f"{guest_room}/transcribe", headers=headers, data={
+                    "consent": "yes", "audio": (io.BytesIO(b"demo audio"), "turn"),
+                })
+            self.assertEqual(fallback.status_code, 503)
+            self.assertIn(b"Type or paste your answer in the statement box.", fallback.data)
+
             def share(text, consent=True, turn_id=None):
                 return client.post(guest_room, headers=headers, json={
                     "action": "turn", "consent": consent, "text": text, "id": turn_id or str(uuid4()),
@@ -63,5 +70,9 @@ class IntakeTests(unittest.TestCase):
             self.assertEqual(lawyer.post(lawyer_room, json=reviewed).json, saved.json)
             downloaded = lawyer.get(f"/api/matter-documents/{saved.json['saved']}/download")
             self.assertIn(b"Payment due on: 30 November 2026", downloaded.data)
+            self.assertIn(b"Invoice amount: Pending", downloaded.data)
+            self.assertIn(b"Lawyer notes\nNo notes added.", downloaded.data)
+            self.assertIn(b"Uploaded files\ninvoice.txt", downloaded.data)
+            self.assertIn(b"Client statements\n1. My name is Asha Rao.", downloaded.data)
             docs = lawyer.get(f"/api/matters/{matter_id}/documents").json["documents"]
             self.assertEqual(len(docs), 2)
