@@ -275,7 +275,9 @@ button.panel-tool { min-height: 28px; padding: 4px 9px; font-size: .72rem; }
 .workspace-grid.is-panel-collapsed .copilot-panel { display: none; }
 .panel-reopen { justify-self: end; margin-bottom: 4px; }
 .draft-form { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.notes, .notes textarea, .draft-field, .field-input, .field-input input { min-width: 0; max-width: 100%; }
+.panel-section { min-width: 0; overflow-x: clip; }
+.notes, .notes textarea, .draft-field, .field-input, .field-input input { min-width: 0; max-width: 100%; width: 100%; }
+.notes:not([open]) > :not(summary) { display: none; }
 @media (min-width: 1280px) {
   .workspace-grid.is-panel-expanded .draft-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
@@ -366,12 +368,14 @@ button.transcript-toggle { min-height: 28px; padding: 4px 9px; font-size: .72rem
   .meeting-setup { width: 100%; max-width: none; }
   .video-backdrop { min-height: 205px; }
   .self-view { width: clamp(84px, 26%, 126px); right: 9px; top: 9px; }
+  .self-media-state { display: none; }
   .call-dock { min-height: 52px; gap: 6px; padding: 8px; }
   .call-dock button { min-height: 40px; padding: 7px 10px; font-size: .76rem; }
   .side-panel { height: auto; max-height: min(74dvh, 560px); }
   .client-steps { grid-template-columns: minmax(0, 1fr); }
   .transcript-panel { margin-top: 10px; }
   .transcript-header { flex-wrap: wrap; }
+  .transcript-actions { width: 100%; justify-content: space-between; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
