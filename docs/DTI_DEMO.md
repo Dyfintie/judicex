@@ -65,9 +65,11 @@ Restart Judicex after installing the extra. Without the speech model, enter the 
 | Step | Lawyer | Client |
 | --- | --- | --- |
 | Connect | Choose the matter, create the invitation, and join with camera and mic | Open the copied link in a private window, upload `examples/dti_invoice.txt`, and join the call |
-| Capture | Ask the client for their name and what happened | Check consent. Press **Transcribe my next answer**, speak one answer, and press **Stop and transcribe**. Check the text and press **Share statement**. Repeat per answer |
+| Capture | Ask the client for their name and what happened | Check consent. Press **Record my answer**, speak one answer, and press **Stop and transcribe**. Check the text and press **Share statement**. Repeat per answer |
 | Clarify | Watch the form populate. Read the follow-up question next to the empty due date | Share the due date in the third answer |
 | Review | End the call, check supporting statements, edit a field or add a note, and save the reviewed draft | See the call-end confirmation |
+
+![Client reviewing a typed statement before sharing it with the lawyer](screenshots/dti-client-statement.png)
 
 Suggested client lines:
 

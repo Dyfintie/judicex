@@ -58,13 +58,18 @@ function updateForm(state) {
       label.htmlFor = input.id;
       label.textContent = field.label;
       const evidence = document.createElement("small");
+      evidence.id = `source-${key}`;
+      input.setAttribute("aria-describedby", evidence.id);
       byId("form").append(label, input, evidence);
       formInputs.set(key, { input, evidence });
     }
     const { input, evidence } = formInputs.get(key);
     if (!input.dataset.edited && input !== document.activeElement) input.value = field.value;
     const citations = field.candidates.map(({ value, turn }) => `${value} (statement ${turn})`);
-    evidence.textContent = [citations.join(" · "), field.question].filter(Boolean).join(" — ");
+    const prompt = citations.length > 1
+      ? "The statements disagree. Check the source and enter the confirmed value."
+      : field.question;
+    evidence.textContent = [citations.join(" · "), prompt].filter(Boolean).join(" — ");
   }
   if (state.saved) {
     byId("saved").href = `/api/matter-documents/${encodeURIComponent(state.saved)}/download`;
@@ -88,7 +93,7 @@ function stopCall() {
   }
   byId("join").disabled = true;
   byId("end").disabled = true;
-  status(lawyer ? "Call ended. Review the draft and save it to the matter." : "Call ended.");
+  status(lawyer ? "Call ended. Review the draft and save it to the matter." : "The consultation has ended. Your lawyer can now review and save the draft.");
 }
 
 function updateClientActions() {
@@ -212,7 +217,7 @@ if (lawyer) {
       byId("invite").value = client;
       byId("invitation").hidden = false;
       byId("matter").disabled = true;
-      status("Invitation created. Join the call, then have the client open the link.");
+      status("Invitation ready. Share the private link with your client, then join the call.");
       poll();
     } catch (error) {
       byId("create").disabled = false;
@@ -292,14 +297,14 @@ if (lawyer) {
     recorder.ondataavailable = (event) => chunks.push(event.data);
     recorder.onstop = async () => {
       clearTimeout(timeout);
-      byId("record").textContent = "Transcribe my next answer";
+      byId("record").textContent = "Record my answer";
       if (ended || !byId("consent").checked) {
         updateClientActions();
         return;
       }
       processing = true;
       updateClientActions();
-      status("Transcribing locally…");
+      status("Transcribing your answer on the local server…");
       try {
         const data = new FormData();
         data.set("consent", "yes");
