@@ -61,11 +61,12 @@
           <video id="remote" playsinline autoplay aria-label="{{ 'Client' if role == 'lawyer' else 'Lawyer' }} video"></video>
           <div id="video-placeholder" class="video-placeholder">
             <span class="participant-avatar" aria-hidden="true">{{ 'C' if role == 'lawyer' else 'L' }}</span>
-            <p>{{ 'Client' if role == 'lawyer' else 'Lawyer' }}</p>
+            <p id="stage-waiting-text">{{ 'Waiting for client video' if role == 'lawyer' else 'Waiting for lawyer to start the call' }}</p>
           </div>
+          <span id="stage-badge" class="stage-badge" data-state="waiting">Waiting</span>
           <figure class="self-view">
             <video id="local" playsinline autoplay muted aria-label="Your video"></video>
-            <figcaption>You</figcaption>
+            <figcaption>You <span id="self-media-state" class="self-media-state"></span></figcaption>
           </figure>
           <span class="stage-name">{{ 'Client' if role == 'lawyer' else 'Lawyer' }}</span>
           <button class="secondary fullscreen" id="fullscreen" type="button" aria-label="Full screen video" title="Full screen video"><span aria-hidden="true">⛶</span></button>
@@ -73,8 +74,8 @@
         <div class="call-dock" aria-label="Call controls">
           <button id="join" disabled>Join with camera and mic</button>
           <button id="reconnect" class="secondary" hidden disabled>Reconnect video</button>
-          <button id="mic" class="secondary" disabled>Mute mic</button>
-          <button id="camera" class="secondary" disabled>Turn camera off</button>
+          <button id="mic" class="secondary" disabled aria-pressed="false">Mute mic</button>
+          <button id="camera" class="secondary" disabled aria-pressed="false">Turn camera off</button>
           <button id="play-remote" class="secondary" hidden>Play remote audio and video</button>
           <button id="end" class="danger" disabled>End call</button>
         </div>
@@ -147,10 +148,15 @@
       </div>
     </aside>
     {% else %}
-    <aside class="side-panel" aria-label="Supporting documents">
+    <aside class="side-panel client-panel" aria-label="Supporting documents and consultation steps">
       <header class="panel-header">
-        <div class="panel-title"><span class="panel-icon" aria-hidden="true">↑</span><h2>Documents</h2></div>
-        <p>Share the files your lawyer needs for this consultation.</p>
+        <div class="panel-title"><span class="panel-icon" aria-hidden="true">↑</span><h2>Consultation guide</h2></div>
+        <p>Follow these three steps with your lawyer.</p>
+        <ol id="client-steps" class="client-steps" aria-label="Consultation progress">
+          <li id="step-upload" data-step="active">1. Upload files</li>
+          <li id="step-call" data-step="pending">2. Join call</li>
+          <li id="step-share" data-step="pending">3. Consent &amp; share</li>
+        </ol>
       </header>
       <div class="panel-scroll">
         <section class="panel-section">
@@ -161,12 +167,24 @@
               <small id="file-help">PDF, DOCX, TXT, PNG or JPEG · Up to 8 MiB</small>
               <input id="file" aria-describedby="file-help" type="file" accept=".pdf,.docx,.txt,.png,.jpg,.jpeg" required>
             </div>
+            <div id="selected-file-info" class="selected-file" hidden>
+              <span id="selected-file-meta"></span>
+              <button id="clear-selected-file" class="secondary" type="button">Clear</button>
+            </div>
+            <div id="upload-progress-wrap" class="upload-progress" hidden>
+              <progress id="upload-progress" max="100" value="0"></progress>
+              <span id="upload-progress-text">0%</span>
+            </div>
             <p id="file-privacy" class="panel-empty" hidden>Shared files are available to your lawyer’s Copilot.</p>
-            <button class="upload-button">Share file with lawyer</button>
+            <div class="upload-actions">
+              <button id="upload-submit" class="upload-button">Share file with lawyer</button>
+              <button id="upload-retry" class="secondary upload-retry" type="button" hidden>Retry upload</button>
+            </div>
+            <p id="upload-feedback" class="upload-feedback" role="status" aria-live="polite"></p>
           </form>
         </section>
         <section class="panel-section">
-          <h3>Shared files</h3>
+          <div class="section-heading"><h3>Shared files</h3><span id="shared-files-count" class="counter" hidden>0</span></div>
           <p id="no-files" class="panel-empty">No files shared yet.</p>
           <ul id="files" class="file-list"></ul>
         </section>
@@ -184,24 +202,36 @@
     {% endif %}
   </div>
 
-  <section class="transcript-panel" aria-labelledby="transcript-heading">
+  <section id="transcript-panel" class="transcript-panel" aria-labelledby="transcript-heading">
     <div class="transcript-header">
-      <div class="panel-title"><span class="panel-icon" aria-hidden="true">≈</span><h2 id="transcript-heading">Live transcript</h2></div>
-      <p id="caption-status" role="status">Join the consultation to start.</p>
-    </div>
-    <div id="live-captions" hidden>
-      <div class="caption-consent">
-        <label class="consent"><input id="live-consent" type="checkbox"> I agree to transcribe and share this consultation.</label>
-        <small id="caption-privacy"></small>
+      <div class="panel-title">
+        <span class="panel-icon" aria-hidden="true">≈</span>
+        <h2 id="transcript-heading">Live transcript</h2>
+        <span id="transcript-count" class="counter" hidden>0</span>
       </div>
-      <ol id="captions" aria-label="Live consultation transcript"></ol>
+      <div class="transcript-actions">
+        <p id="caption-status" role="status">Join the consultation to start.</p>
+        <button id="transcript-toggle" class="secondary transcript-toggle" type="button" aria-expanded="true" aria-controls="transcript-body">Hide</button>
+      </div>
     </div>
-    {% if role == "lawyer" %}
-    <details class="sources">
-      <summary>Numbered transcript sources</summary>
-      <ol id="transcript"></ol>
-    </details>
-    {% endif %}
+    <div id="transcript-body" class="transcript-body">
+      <div id="live-captions" hidden>
+        <div class="caption-consent">
+          <label class="consent"><input id="live-consent" type="checkbox"> I agree to transcribe and share this consultation.</label>
+          <small id="caption-privacy"></small>
+        </div>
+        <div class="captions-wrap">
+          <ol id="captions" aria-label="Live consultation transcript"></ol>
+          <button id="captions-jump" class="captions-jump" type="button" hidden>New lines ↓ Jump to latest</button>
+        </div>
+      </div>
+      {% if role == "lawyer" %}
+      <details class="sources">
+        <summary>Numbered transcript sources</summary>
+        <ol id="transcript"></ol>
+      </details>
+      {% endif %}
+    </div>
   </section>
   {% if role == "lawyer" %}
   <dialog id="invoice-preview" class="invoice-preview" aria-labelledby="invoice-preview-title">
