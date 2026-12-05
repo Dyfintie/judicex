@@ -224,10 +224,13 @@ def register_intake(app, store):
             abort(400, "Record a shorter answer or type your statement.")
         try:
             model = speech_model()
-        except (ImportError, OSError, ValueError, RuntimeError):
+        except Exception as error:
+            app.logger.warning("Local speech model unavailable (%s)", type(error).__name__)
             abort(503, "Local transcription is unavailable. Type or paste your answer in the statement box.")
         try:
             segments, _ = model.transcribe(io.BytesIO(data), language="en", vad_filter=True)
-            return jsonify(text=" ".join(segment.text.strip() for segment in segments).strip())
-        except (OSError, ValueError, RuntimeError):
+            text = " ".join(segment.text.strip() for segment in segments).strip()
+        except Exception as error:
+            app.logger.warning("Intake audio could not be transcribed (%s)", type(error).__name__)
             abort(400, "We could not transcribe the recording. Type or paste your answer in the statement box.")
+        return jsonify(text=text)
