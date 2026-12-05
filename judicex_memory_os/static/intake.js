@@ -173,18 +173,29 @@ byId("play-remote").addEventListener("click", playRemote);
 
 async function sendDescription(connection, type) {
   await connection.setLocalDescription(type === "offer" ? await connection.createOffer() : await connection.createAnswer());
-  if (connection.iceGatheringState !== "complete") {
+  const config = connection.getConfiguration();
+  const bundledRelay = config.iceTransportPolicy === "relay" && config.bundlePolicy === "max-bundle";
+  const readyToSignal = () => connection.iceGatheringState === "complete" ||
+    (bundledRelay && /^a=candidate:.*\btyp relay\b/m.test(connection.localDescription?.sdp || ""));
+  if (!readyToSignal()) {
     await new Promise((resolve, reject) => {
-      const timeout = setTimeout(() => {
+      const cleanup = () => {
+        connection.removeEventListener("icecandidate", ready);
         connection.removeEventListener("icegatheringstatechange", ready);
-        reject(new Error("Network setup timed out. Create a new invitation and retry."));
-      }, 7500);
-      function ready() {
-        if (connection.iceGatheringState !== "complete") return;
         clearTimeout(timeout);
-        connection.removeEventListener("icegatheringstatechange", ready);
+      };
+      const timeout = setTimeout(() => {
+        cleanup();
+        reject(new Error(bundledRelay
+          ? "The device could not reach the video relay. Check Tailscale and try joining again."
+          : "Network setup timed out. Create a new invitation and retry."));
+      }, bundledRelay ? 15000 : 7500);
+      function ready() {
+        if (!readyToSignal()) return;
+        cleanup();
         resolve();
       }
+      connection.addEventListener("icecandidate", ready);
       connection.addEventListener("icegatheringstatechange", ready);
       ready();
     });
@@ -248,8 +259,10 @@ byId("join").addEventListener("click", async () => {
       track.addEventListener("ended", updateMediaControls);
     }
     connection.ontrack = ({ streams }) => {
-      if (peer !== connection || ended) return;
-      byId("remote").srcObject = streams[0];
+      const remote = byId("remote");
+      const media = streams[0];
+      if (peer !== connection || ended || !media || remote.srcObject === media) return;
+      remote.srcObject = media;
       playRemote();
     };
     connection.onconnectionstatechange = () => {

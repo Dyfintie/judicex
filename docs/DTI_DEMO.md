@@ -58,11 +58,12 @@ If the direct WebRTC call stalls, start Judicex with `JUDICEX_INTAKE_RTC_CONFIG`
 ```json
 {
   "iceServers": [{
-    "urls": "turn:relay.example.test:3478?transport=tcp",
+    "urls": "turns:relay.example.test:5349?transport=tcp",
     "username": "<relay-user>",
     "credential": "<relay-password>"
   }],
-  "iceTransportPolicy": "relay"
+  "iceTransportPolicy": "relay",
+  "bundlePolicy": "max-bundle"
 }
 ```
 

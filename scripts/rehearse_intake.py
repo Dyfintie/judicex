@@ -57,10 +57,11 @@ def supply_microphone_audio(client, sample):
     }""", base64.b64encode(sample.read_bytes()).decode())
 
 
-def rehearse(base_url, *, sample=None):
+def rehearse(base_url, *, sample=None, headed=False):
     rtc_config = json.loads(os.getenv("JUDICEX_INTAKE_RTC_CONFIG", "{}"))
     with sync_playwright() as playwright:
         browser = playwright.firefox.launch(
+            headless=not headed,
             executable_path=os.getenv("JUDICEX_FIREFOX_EXECUTABLE") or None,
             firefox_user_prefs={
                 "media.navigator.streams.fake": True,
@@ -127,6 +128,13 @@ def rehearse(base_url, *, sample=None):
                     : [...stats.values()].find(item => item.type === "candidate-pair" && item.nominated && item.state === "succeeded");
                   return Boolean(pair && stats.get(pair.localCandidateId)?.candidateType === "relay");
                 }""", timeout=10000)
+        decoded_frames = """async () => {
+          const stats = await peer.getStats();
+          const video = [...stats.values()].find(item => item.type === "inbound-rtp" &&
+            (item.kind === "video" || item.mediaType === "video"));
+          return video?.framesDecoded ?? 0;
+        }"""
+        first_frames = [page.evaluate(decoded_frames) for page in (lawyer, client)]
         client.locator("#consent").check()
         client.get_by_role("button", name="Mute mic").click()
         expect(client.get_by_role("button", name="Record my answer")).to_be_disabled()
@@ -163,6 +171,11 @@ def rehearse(base_url, *, sample=None):
 
         lawyer.locator("#field-due_date").fill("30 November 2026")
         lawyer.locator("#notes").fill("Checked the payment due date against INV-DEMO-041.")
+        for page, starting_count in zip((lawyer, client), first_frames):
+            page.wait_for_function(
+                f"async start => await ({decoded_frames})() >= start + 5",
+                arg=starting_count, timeout=10000,
+            )
         lawyer.locator("#end").click()
         expect(client.locator("#status")).to_contain_text("The consultation has ended.")
         for page in (lawyer, client):
@@ -188,6 +201,7 @@ def rehearse(base_url, *, sample=None):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--langgraph", action="store_true")
+    parser.add_argument("--headed", action="store_true", help="Show both Firefox windows during the rehearsal")
     parser.add_argument("--speech-sample", type=Path, help="WAV saying the payment was due on November 30, 2026")
     args = parser.parse_args()
     with TemporaryDirectory() as work, patch.dict(os.environ, {
@@ -199,7 +213,7 @@ def main():
         runner = Thread(target=server.serve_forever, daemon=True)
         runner.start()
         try:
-            rehearse(f"http://127.0.0.1:{server.server_port}", sample=args.speech_sample)
+            rehearse(f"http://127.0.0.1:{server.server_port}", sample=args.speech_sample, headed=args.headed)
         finally:
             server.shutdown()
             runner.join()

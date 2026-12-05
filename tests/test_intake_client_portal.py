@@ -86,6 +86,26 @@ class IntakeClientPortalTests(unittest.TestCase):
                 self.assertEqual(response.json["rtc_config"], rtc_config)
                 self.assertTrue(response.cache_control.no_store)
 
+    def test_relay_call_keeps_the_invitation_open_after_a_candidate_free_answer(self):
+        config = {"iceTransportPolicy": "relay"}
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+            "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",
+            "JUDICEX_INTAKE_RTC_CONFIG": json.dumps(config),
+        }):
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            guest_url = f"/api/intake/client/{room['id']}"
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            relay_sdp = "v=0\r\na=candidate:1 1 UDP 1 192.0.2.1 49180 typ relay\r\n"
+            offer = {"action": "offer", "description": {"type": "offer", "sdp": relay_sdp}}
+            self.assertEqual(lawyer.post(lawyer_url, json=offer).status_code, 200)
+            answer = {"action": "answer", "description": {"type": "answer", "sdp": "v=0\r\n"}}
+            self.assertEqual(client.post(guest_url, json=answer, headers=headers).status_code, 422)
+            self.assertIsNone(lawyer.get(lawyer_url).json["answer"])
+            answer["description"]["sdp"] = relay_sdp
+            self.assertEqual(client.post(guest_url, json=answer, headers=headers).status_code, 200)
+
     def test_client_consent_enforced_for_share_and_transcribe(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}

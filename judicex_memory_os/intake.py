@@ -116,6 +116,12 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 sdp = description.get("sdp")
                 if not isinstance(sdp, str) or len(sdp) > 60_000:
                     abort(400, "Invalid call description.")
+                candidate_types = re.findall(r"^a=candidate:[^\r\n]+?\btyp (\w+)", sdp, re.MULTILINE)
+                if (rtc_config or {}).get("iceTransportPolicy") == "relay":
+                    if "relay" not in candidate_types:
+                        abort(422, "The device could not reach the video relay. Check Tailscale and try joining again.")
+                elif not candidate_types:
+                    abort(422, "The device found no working video route. Check your connection and try joining again.")
                 if room[signal] and room[signal] != description:
                     abort(409, "Use a new invitation to reconnect.")
                 room[signal] = {"type": signal, "sdp": sdp}
