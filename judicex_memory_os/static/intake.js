@@ -20,6 +20,15 @@ let sharedTurn = null;
 let pollTimer;
 let pollVersion = 0;
 let rtcConfig = {};
+let captionContext;
+let captionSource;
+let captionNode;
+let captionSetup;
+let captionDrain;
+let captionConsentPending = false;
+let captionsAllowed = false;
+let finishingCaptions = false;
+let captionFailure = "";
 
 async function requestJson(url, options = {}) {
   const response = await fetch(url, { cache: "no-store", ...options });
@@ -39,7 +48,9 @@ async function requestJson(url, options = {}) {
 function roomRequest(body, suffix = "") {
   const headers = lawyer ? {} : { Authorization: `Bearer ${invite}` };
   let data = body;
-  if (body && !(body instanceof FormData)) {
+  if (body instanceof Blob) {
+    headers["Content-Type"] = body.type;
+  } else if (body && !(body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
     data = JSON.stringify(body);
   }
@@ -71,7 +82,19 @@ function updateForm(state) {
   };
   const nextStep = state.follow_up?.question || phaseText[state.phase] || "";
   if (byId("next-step").textContent !== nextStep) byId("next-step").textContent = nextStep;
-  list("transcript", state.turns.map((turn) => turn.text));
+  list("transcript", state.turns.map((turn) => turn.speaker
+    ? `${turn.speaker === "lawyer" ? "Lawyer" : "Client"} · ${turn.text}` : turn.text));
+  const agentStatus = byId("intake-agent-status");
+  if (agentStatus && state.agent_status) {
+    agentStatus.hidden = false;
+    agentStatus.textContent = {
+      idle: "Model assist will start with the live transcript.",
+      updating: "Model assist is reviewing the conversation.",
+      ready: "Model assist is reviewing new statements as they arrive.",
+      unavailable: "Model assist is unavailable. Local form suggestions are still active.",
+      local: "Local form suggestions are active.",
+    }[state.agent_status];
+  }
   for (const [key, field] of Object.entries(state.form)) {
     if (!formInputs.has(key)) {
       const input = document.createElement("input");
@@ -122,6 +145,10 @@ function stopCall() {
 }
 
 function releaseMedia() {
+  stopCaptions();
+  captionContext?.close().catch(() => {});
+  captionContext = null;
+  captionSetup = null;
   if (recorder?.state === "recording") recorder.stop();
   peer?.close();
   peer = null;
@@ -132,6 +159,122 @@ function releaseMedia() {
   byId("play-remote").hidden = true;
   updateMediaControls();
 }
+
+function stopCaptions() {
+  captionSource?.disconnect();
+  captionNode?.disconnect();
+  captionSource = null;
+  captionNode = null;
+}
+
+async function startCaptions(context, media) {
+  let queued = 0;
+  let sending = Promise.resolve();
+  try {
+    captionSetup ||= context.audioWorklet.addModule("/static/intake-audio.js");
+    await captionSetup;
+    if (context !== captionContext || media !== stream || captionNode || ended || finishingCaptions
+        || !captionsAllowed || !byId("live-consent").checked) return;
+    captionSource = context.createMediaStreamSource(media);
+    const node = new AudioWorkletNode(context, "judicex-intake-audio", { numberOfOutputs: 1 });
+    captionNode = node;
+    node.port.onmessage = ({ data }) => {
+      if (captionNode !== node) return;
+      if (data === "flushed") {
+        sending.then(() => captionDrain?.());
+        return;
+      }
+      if (queued >= 6) {
+        captionFailure = "Captioning is falling behind. Some audio could not be transcribed.";
+        return;
+      }
+      queued++;
+      sending = sending.then(async () => {
+        if (captionNode !== node) return;
+        try {
+          await roomRequest(new Blob([data], { type: "audio/wav" }), "/caption");
+        } catch (error) {
+          if (error.status !== 409) captionFailure = error.message;
+        }
+      }).finally(() => { queued--; });
+    };
+    captionSource.connect(node);
+    // The worklet outputs silence, so keeping it scheduled never plays back the mic.
+    node.connect(context.destination);
+  } catch {
+    captionFailure = "Live transcription could not access this browser’s microphone audio.";
+  }
+}
+
+async function finishCaptions() {
+  if (finishingCaptions) return;
+  finishingCaptions = true;
+  byId("caption-status").textContent = "Finishing the live transcript…";
+  if (captionNode) {
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, 10000);
+      captionDrain = () => { clearTimeout(timer); resolve(); };
+      captionNode.port.postMessage("flush");
+    });
+  }
+  captionDrain = null;
+  stopCaptions();
+  if (!ended) {
+    try {
+      await roomRequest({ action: "caption_finished" });
+    } catch (error) {
+      byId("caption-status").textContent = error.message;
+    }
+  }
+}
+
+function updateCaptions(state) {
+  if (!byId("live-captions") || !state.caption_consent) return;
+  const consent = byId("live-consent");
+  captionsAllowed = Object.values(state.caption_consent).every(Boolean);
+  byId("live-captions").hidden = false;
+  consent.disabled = captionConsentPending || state.ending || state.ended;
+  if (!captionConsentPending) consent.checked = state.caption_consent[role];
+  byId("caption-privacy").textContent = state.agent_configured
+    ? "Both participants must consent. Audio is transcribed on the demo server. Transcript text goes to the configured model, which may be hosted elsewhere."
+    : "Both participants must consent. Transcription and form suggestions run on the demo server.";
+  const captions = byId("captions");
+  if (captions.childElementCount !== state.captions.length) {
+    list("captions", state.captions.map(({ speaker, text }) => `${speaker === "lawyer" ? "Lawyer" : "Client"} · ${text}`));
+    captions.scrollTop = captions.scrollHeight;
+  }
+  if (state.ended) {
+    byId("caption-status").textContent = "The live transcript has ended.";
+  } else if (state.ending) {
+    void finishCaptions();
+  } else if (!captionsAllowed) {
+    stopCaptions();
+    byId("caption-status").textContent = captionFailure || "Waiting for both participants to agree to transcription.";
+  } else {
+    const connected = peer?.connectionState === "connected";
+    if (connected && captionContext && stream && !captionNode) {
+      void startCaptions(captionContext, stream);
+    }
+    byId("caption-status").textContent = captionFailure || (captionNode ? "Live transcription is on."
+      : connected ? "Starting live transcription…" : "Transcription will start when the call connects.");
+  }
+}
+
+byId("live-consent")?.addEventListener("change", async (event) => {
+  const enabled = event.target.checked;
+  captionConsentPending = true;
+  event.target.disabled = true;
+  if (!enabled) stopCaptions();
+  try {
+    await roomRequest({ action: "caption_consent", enabled });
+    captionFailure = "";
+  } catch (error) {
+    captionFailure = error.message;
+  } finally {
+    captionConsentPending = false;
+    await poll();
+  }
+});
 
 function updateClientActions() {
   const consent = byId("consent").checked;
@@ -221,6 +364,7 @@ async function poll() {
     list("files", lawyer ? state.uploads : state.files);
     if (lawyer) updateForm(state);
     if (state.ended) {
+      updateCaptions(state);
       stopCall();
       return;
     }
@@ -233,11 +377,12 @@ async function poll() {
         : "Video restarted. Rejoin once the lawyer is ready.");
     }
     callAttempt = attempt;
+    updateCaptions(state);
     if (reconnect) {
       reconnect.hidden = callAttempt === null;
-      reconnect.disabled = resetting || (!state.offer && !mediaFailed);
+      reconnect.disabled = state.ending || resetting || (!state.offer && !mediaFailed);
     }
-    byId("end").disabled = false;
+    byId("end").disabled = Boolean(state.ending);
     byId("join").disabled = joining || Boolean(peer) || resetting || mediaFailed ||
       (lawyer ? Boolean(callAttempt !== null && state.offer)
         : !state.offer || Boolean(callAttempt !== null && state.answer));
@@ -261,6 +406,11 @@ byId("join").addEventListener("click", async () => {
   joining = true;
   byId("join").disabled = true;
   try {
+    if (window.AudioContext && byId("live-captions")) {
+      captionFailure = "";
+      captionContext = new AudioContext();
+      captionContext.resume().catch(() => {});
+    }
     if (!navigator.mediaDevices) throw new Error("Open Judicex on localhost or over HTTPS for camera access.");
     const video = rtcConfig.iceServers?.length
       ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }

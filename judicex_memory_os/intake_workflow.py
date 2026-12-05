@@ -11,13 +11,15 @@ class IntakeState(TypedDict, total=False):
     turns: list[dict]
     ended: bool
     saved: str | None
+    agent_candidates: list[dict]
+    agent_question: dict[str, str]
     form: dict
     phase: str
     follow_up: dict[str, str] | None
 
 
 def extract_fields(state: IntakeState) -> IntakeState:
-    return {"form": suggestions(state["turns"])}
+    return {"form": suggestions(state["turns"], state.get("agent_candidates", []))}
 
 
 def select_next_step(state: IntakeState) -> IntakeState:
@@ -28,9 +30,11 @@ def select_next_step(state: IntakeState) -> IntakeState:
     for status in ("conflicting", "missing"):
         for key, field in state["form"].items():
             if field["status"] == status:
+                agent_question = state.get("agent_question", {})
+                question = (agent_question.get("text") if agent_question.get("field") == key else None)
                 return {
                     "phase": "collecting",
-                    "follow_up": {"field": key, "status": status, "question": field["question"]},
+                    "follow_up": {"field": key, "status": status, "question": question or field["question"]},
                 }
     return {"phase": "ready_for_review", "follow_up": None}
 

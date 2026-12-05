@@ -195,12 +195,14 @@ def extract(key, text):
                 yield "candidate", value, identity, span
 
 
-def suggestions(turns):
+def suggestions(turns, agent_candidates=()):
     """Build the lawyer's review form from the shared client statements."""
     form = {}
     for key, (label, _, question) in FIELDS.items():
         candidates, hints = {}, []
         for number, turn in enumerate(turns, 1):
+            if turn.get("speaker") == "lawyer":
+                continue
             text = turn["text"]
             seen_spans = []
             for kind, *rest in extract(key, text):
@@ -218,6 +220,24 @@ def suggestions(turns):
                 })
                 if number not in entry["turns"]:
                     entry["turns"].append(number)
+        for candidate in agent_candidates:
+            if candidate["field"] != key:
+                continue
+            value, number = candidate["value"], candidate["turn"]
+            if key == "amount":
+                match = re.fullmatch(AMOUNT, value, re.IGNORECASE)
+                identity = parse_amount(match) if match else None
+            elif key in {"sent_date", "due_date"}:
+                identity = parse_date(value)
+            else:
+                identity = " ".join(value.casefold().split())
+            if identity is None:
+                continue
+            entry = candidates.setdefault(identity, {
+                "value": value, "turn": number, "turns": [], "quote": candidate["quote"],
+            })
+            if number not in entry["turns"]:
+                entry["turns"].append(number)
         values = list(candidates.values())
         status = "missing" if not values else "suggested" if len(values) == 1 else "conflicting"
         form[key] = {

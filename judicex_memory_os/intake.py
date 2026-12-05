@@ -5,6 +5,9 @@ from __future__ import annotations
 import io
 import re
 import tempfile
+import wave
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
@@ -14,6 +17,7 @@ from zipfile import BadZipFile
 
 from flask import abort, jsonify, render_template, request
 
+from .intake_agent import make_intake_agent
 from .intake_extraction import FIELDS
 from .intake_workflow import build_langgraph_runner, run_intake
 
@@ -22,7 +26,7 @@ from .intake_workflow import build_langgraph_runner, run_intake
 def speech_model():
     from faster_whisper import WhisperModel
 
-    return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True)
+    return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True, num_workers=2)
 
 
 def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
@@ -31,6 +35,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
     from pypdf.errors import PyPdfError
 
     advance = build_langgraph_runner() if use_langgraph else run_intake
+    agent = make_intake_agent()
+    agent_pool = ThreadPoolExecutor(max_workers=2) if agent else None
     rooms = {}
     lock = Lock()
 
@@ -43,7 +49,56 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
             provided = request.headers.get("Authorization", "").encode("utf-8")
             if not compare_digest(provided, expected):
                 abort(404, "Intake room expired or was not found.")
+        if room["closing_at"] and monotonic() >= room["closing_at"]:
+            room["ended"] = True
+            room["closing_at"] = None
         return room
+
+    def review_state(room):
+        return {key: room[key] for key in ("turns", "ended", "saved", "agent_candidates", "agent_question")}
+
+    def run_agent(room):
+        while True:
+            with lock:
+                revision = len(room["turns"])
+                if (revision == room["agent_revision"] or room["saved"] or room["expires"] <= monotonic()
+                        or not all(room["caption_consent"].values())):
+                    room["agent_running"] = False
+                    if room["closing_at"] and len(room["caption_finished"]) == 2:
+                        room["closing_at"] = None
+                        room["ended"] = True
+                    return
+                consent_revision = room["consent_revision"]
+                room["agent_revision"] = revision
+                room["agent_status"] = "updating"
+                snapshot = {**review_state(room), "turns": room["turns"][:]}
+                window = [
+                    {"number": number, "speaker": turn.get("speaker", "client"), "text": turn["text"]}
+                    for number, turn in enumerate(snapshot["turns"], 1)
+                    if number > revision - 24
+                ]
+            try:
+                candidates, question = agent(window, advance(snapshot)["follow_up"])
+            except Exception as error:
+                app.logger.warning("Intake model pass failed (%s)", type(error).__name__)
+                with lock:
+                    room["agent_status"] = "unavailable"
+                continue
+            with lock:
+                if consent_revision == room["consent_revision"] and not room["saved"]:
+                    room["agent_candidates"] = list({
+                        (item["field"], item["turn"], item["value"]): item
+                        for item in room["agent_candidates"] + candidates
+                    }.values())
+                    room["agent_question"] = question
+                    room["agent_status"] = "ready"
+
+    def queue_agent(room):
+        if (agent_pool and not room["agent_running"] and all(room["caption_consent"].values())
+                and room["agent_revision"] < len(room["turns"])):
+            room["agent_running"] = True
+            room["agent_status"] = "updating"
+            agent_pool.submit(run_agent, room)
 
     @app.after_request
     def prevent_intake_caching(response):
@@ -81,6 +136,10 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 "matter_id": matter_id, "invite": invite, "expires": now + 7200,
                 "turns": [], "uploads": [], "offer": None, "answer": None,
                 "call_attempt": 1, "ended": False, "saved": None,
+                "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
+                "caption_jobs": set(), "caption_pending": deque(), "closing_at": None, "caption_finished": set(),
+                "agent_candidates": [], "agent_question": {}, "agent_running": False,
+                "agent_revision": 0, "agent_status": "idle" if agent else "local",
             }
         return jsonify(id=room_id, invite=invite)
 
@@ -94,9 +153,12 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended")}
                 data["files"] = [upload["filename"] for upload in room["uploads"]]
                 data["rtc_config"] = rtc_config or {}
+                data["captions"] = [turn for turn in room["turns"] if turn.get("caption")]
+                data["caption_consent"] = room["caption_consent"]
+                data["ending"] = room["closing_at"] is not None
+                data["agent_configured"] = agent is not None
                 if role == "lawyer":
-                    review = advance({key: room[key] for key in ("turns", "ended", "saved")})
-                    data.update(review, uploads=room["uploads"])
+                    data.update(advance(review_state(room)), uploads=room["uploads"], agent_status=room["agent_status"])
                 return jsonify(data)
 
             payload = request.get_json(silent=True)
@@ -106,10 +168,29 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
             action = payload.get("action") or request.form.get("action")
             signal = "offer" if role == "lawyer" else "answer"
             if action == "end":
-                room["ended"] = True
+                if not room["ended"] and all(room["caption_consent"].values()) and room["answer"]:
+                    if room["closing_at"] is None:
+                        room["closing_at"] = monotonic() + 12
+                else:
+                    room["ended"] = True
             elif room["ended"] and action != "save":
                 abort(409, "This call has ended.")
+            elif action == "caption_consent":
+                if type(payload.get("enabled")) is not bool or room["closing_at"]:
+                    abort(409, "Live transcription consent cannot be changed right now.")
+                if room["caption_consent"][role] != payload["enabled"]:
+                    room["caption_consent"][role] = payload["enabled"]
+                    room["consent_revision"] += 1
+                    queue_agent(room)
+            elif action == "caption_finished":
+                if room["closing_at"]:
+                    room["caption_finished"].add(role)
+                    if len(room["caption_finished"]) == 2 and not room["agent_running"]:
+                        room["closing_at"] = None
+                        room["ended"] = True
             elif action == "reconnect":
+                if room["closing_at"]:
+                    abort(409, "The call is ending.")
                 attempt = payload.get("call_attempt")
                 if type(attempt) is not int or not 1 <= attempt <= room["call_attempt"]:
                     abort(400, "Invalid video call attempt.")
@@ -173,7 +254,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                     abort(400, "Enter a statement of up to 1,200 characters.")
                 if any(turn["id"] == turn_id for turn in room["turns"]):
                     return jsonify(ok=True)
-                if len(room["turns"]) >= 80:
+                if sum(not turn.get("caption") for turn in room["turns"]) >= 80:
                     abort(409, "This room has reached its transcript limit.")
                 room["turns"].append({"id": turn_id, "text": line})
             elif action == "save" and role == "lawyer":
@@ -193,8 +274,15 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 lines.extend(f"{label}: {fields[key].strip() or 'Pending'}" for key, (label, _, _) in FIELDS.items())
                 lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files"])
                 lines.extend([upload["filename"] for upload in room["uploads"]] or ["No files uploaded."])
-                lines.extend(["", "Client statements"])
-                statements = [f"{number}. {turn['text']}" for number, turn in enumerate(room["turns"], 1)]
+                live_transcript = any(turn.get("caption") for turn in room["turns"])
+                lines.extend(["", "Consultation transcript" if live_transcript else "Client statements"])
+                statements = [
+                    f"{number}. " + (
+                        f"{turn.get('speaker', 'client').capitalize()}: {turn['text']}"
+                        if live_transcript else turn["text"]
+                    )
+                    for number, turn in enumerate(room["turns"], 1)
+                ]
                 lines.extend(statements or ["No statements shared."])
                 content = "\n".join(lines)
                 with store() as memory:
@@ -213,6 +301,51 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
                 abort(400, "Unknown intake action.")
             return jsonify(ok=True, saved=room["saved"]) if action == "save" else jsonify(ok=True)
 
+    @app.post("/api/intake/client/<room_id>/caption")
+    @app.post("/api/intake/rooms/<room_id>/caption")
+    def caption_intake(room_id):
+        role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
+        with lock:
+            room = room_for(room_id, role)
+            if (room["ended"] or not all(room["caption_consent"].values()) or not room["answer"]
+                    or role in room["caption_finished"]):
+                abort(409, "Live transcription is paused.")
+            if role in room["caption_jobs"]:
+                abort(429, "The previous audio segment is still processing.")
+            room["caption_jobs"].add(role)
+            consent_revision = room["consent_revision"]
+            attempt = room["call_attempt"]
+            pending = {"ready": False, "turn": None, "consent_revision": consent_revision}
+            room["caption_pending"].append(pending)
+        try:
+            data = request.stream.read(1_550_001)
+            if request.mimetype != "audio/wav" or not 44 < len(data) <= 1_550_000:
+                abort(400, "Send a short WAV audio segment.")
+            try:
+                with wave.open(io.BytesIO(data), "rb") as audio:
+                    if (audio.getnchannels() != 1 or audio.getsampwidth() != 2
+                            or not 8000 <= audio.getframerate() <= 96000
+                            or audio.getnframes() > 8 * audio.getframerate()):
+                        abort(400, "Send mono audio of up to eight seconds.")
+            except (wave.Error, EOFError):
+                abort(400, "The audio segment could not be opened.")
+            text = transcribe_audio(data)
+            with lock:
+                room = room_for(room_id, role)
+                if (text and not room["ended"] and consent_revision == room["consent_revision"]
+                        and attempt == room["call_attempt"]):
+                    pending["turn"] = {"speaker": role, "text": text[:1200], "caption": True}
+            return jsonify(ok=True)
+        finally:
+            with lock:
+                room["caption_jobs"].discard(role)
+                pending["ready"] = True
+                while room["caption_pending"] and room["caption_pending"][0]["ready"]:
+                    segment = room["caption_pending"].popleft()
+                    if segment["turn"] and segment["consent_revision"] == room["consent_revision"]:
+                        room["turns"].append(segment["turn"])
+                queue_agent(room)
+
     @app.post("/api/intake/client/<room_id>/transcribe")
     def transcribe_intake_turn(room_id):
         with lock:
@@ -224,6 +357,13 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
         data = audio.stream.read(3 * 1024 * 1024 + 1)
         if not data or len(data) > 3 * 1024 * 1024:
             abort(400, "Record a shorter answer or type your statement.")
+        text = transcribe_audio(data)
+        with lock:
+            if room_for(room_id, "client")["ended"]:
+                abort(409, "This call has ended.")
+        return jsonify(text=text)
+
+    def transcribe_audio(data):
         try:
             model = speech_model()
         except Exception as error:
@@ -231,11 +371,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
             abort(503, "Local transcription is unavailable. Type or paste your answer in the statement box.")
         try:
             segments, _ = model.transcribe(io.BytesIO(data), language="en", vad_filter=True)
-            text = " ".join(segment.text.strip() for segment in segments).strip()
+            return " ".join(segment.text.strip() for segment in segments).strip()
         except Exception as error:
             app.logger.warning("Intake audio could not be transcribed (%s)", type(error).__name__)
             abort(400, "We could not transcribe the recording. Type or paste your answer in the statement box.")
-        with lock:
-            if room_for(room_id, "client")["ended"]:
-                abort(409, "This call has ended.")
-        return jsonify(text=text)

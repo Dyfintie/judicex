@@ -2,7 +2,9 @@ import io
 import json
 import tempfile
 import unittest
+import wave
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -147,6 +149,56 @@ class IntakeClientPortalTests(unittest.TestCase):
                 data={"consent": "no", "audio": (io.BytesIO(b"fake-audio"), "turn.webm")},
             )
             self.assertEqual(no_consent_transcribe.status_code, 400)
+
+    def test_live_transcript_requires_both_participants_and_preserves_speakers(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
+        ), patch("judicex_memory_os.intake.speech_model") as speech:
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            guest_url = f"/api/intake/client/{room['id']}"
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            clip = io.BytesIO()
+            with wave.open(clip, "wb") as audio:
+                audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                audio.writeframes(b"\0" * 320)
+            wav = {"data": clip.getvalue(), "content_type": "audio/wav"}
+            sdp = "v=0\r\na=candidate:1 1 UDP 1 192.0.2.1 49180 typ relay\r\n"
+            for browser, url, signal, auth in (
+                (lawyer, lawyer_url, "offer", {}), (client, guest_url, "answer", headers),
+            ):
+                response = browser.post(url, headers=auth, json={
+                    "action": signal, "description": {"type": signal, "sdp": sdp},
+                })
+                self.assertEqual(response.status_code, 200)
+
+            consent = {"action": "caption_consent", "enabled": True}
+            self.assertEqual(lawyer.post(lawyer_url, json=consent).status_code, 200)
+            self.assertEqual(lawyer.post(lawyer_url + "/caption", **wav).status_code, 409)
+            speech.assert_not_called()
+            self.assertEqual(client.post(guest_url, json=consent, headers=headers).status_code, 200)
+            for browser, url, auth, phrase in (
+                (lawyer, lawyer_url, {}, "My name is Daniel Patel. What was the payment due date?"),
+                (client, guest_url, headers, "Payment was due on 30 November 2026."),
+            ):
+                segment = SimpleNamespace(text=phrase)
+                speech.return_value.transcribe.return_value = ([segment], None)
+                self.assertEqual(browser.post(url + "/caption", headers=auth, **wav).status_code, 200)
+
+            lawyer_state = lawyer.get(lawyer_url).json
+            guest_state = client.get(guest_url, headers=headers).json
+            self.assertEqual(lawyer_state["captions"], guest_state["captions"])
+            self.assertEqual([line["speaker"] for line in guest_state["captions"]], ["lawyer", "client"])
+            self.assertEqual(lawyer_state["form"]["client"]["value"], "")
+            self.assertEqual(lawyer_state["form"]["due_date"]["value"], "30 November 2026")
+            self.assertEqual(lawyer.post(lawyer_url, json={"action": "end"}).status_code, 200)
+            self.assertTrue(lawyer.get(lawyer_url).json["ending"])
+            done = {"action": "caption_finished"}
+            self.assertEqual(lawyer.post(lawyer_url, json=done).status_code, 200)
+            self.assertFalse(lawyer.get(lawyer_url).json["ended"])
+            self.assertEqual(client.post(guest_url, json=done, headers=headers).status_code, 200)
+            self.assertTrue(lawyer.get(lawyer_url).json["ended"])
 
     def test_client_upload_validation_and_lawyer_sees_invoice(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(

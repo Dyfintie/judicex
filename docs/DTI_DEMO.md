@@ -93,6 +93,30 @@ Restart the demo from that shell. [LangGraph Graph API](https://docs.langchain.c
 
 ## Present both views
 
+### Live transcription and form filling
+
+1. Join the video call on both devices and check the consent box under **Live transcript** on each. Judicex transcribes each device’s microphone on the demo server and adds speaker-labelled text to both screens. Captions arrive in short batches with a delay of a few seconds.
+2. Speak naturally. The lawyer sees suggested values and their source statements as the client speaks. The next-question prompt highlights conflicting or missing information. An optional model uses both sides of the conversation to interpret short answers, with client statements as the source for filled fields.
+3. Select **End call** to finish the last audio segments. Review and save the draft to the matter. The saved draft includes the transcript. The manual **Record my answer** and **Share statement** controls are available if live transcription is paused or unavailable.
+
+To use Antigravity with EasyCLIProxyAPI, sign in with Google under the proxy’s **Antigravity** provider. On this laptop, the local proxy uses port 8317. Find the exact Gemini model ID available to the account:
+
+```bash
+curl --noproxy '*' -fsS http://127.0.0.1:8317/v1/models | jq -r '.data[].id'
+```
+
+If your proxy requires an API key, include its bearer token in that request and set `JUDICEX_INTAKE_AGENT_KEY` on the server. Set the model ID as listed and start or restart the Judicex process with these environment variables:
+
+```bash
+export JUDICEX_INTAKE_AGENT_URL=http://127.0.0.1:8317/v1
+export JUDICEX_INTAKE_AGENT_MODEL='<model ID returned above>'
+export JUDICEX_INTAKE_WORKFLOW=langgraph
+```
+
+Use fictional consultation details when using the demo with a hosted model. The proxy receives transcript text. Whisper processes microphone audio locally. Local form suggestions and follow-ups are available while the model is processing or if the proxy is unavailable. [CLIProxyAPI sign-in instructions](https://help.router-for.me/docker/docker)
+
+### Manual transcript rehearsal
+
 | Step | Lawyer | Client |
 | --- | --- | --- |
 | Connect | Choose the matter, create the invitation, and join with camera and mic | Open the copied link in a private window, upload `examples/dti_invoice.txt`, and join the call |
