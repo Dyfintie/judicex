@@ -1247,6 +1247,9 @@ if (lawyer) {
           } catch {
             // Use fallback message.
           }
+        } else if (xhr.responseText) {
+          const parsed = new DOMParser().parseFromString(xhr.responseText, "text/html");
+          message = parsed.querySelector("p")?.textContent || message;
         }
         reject(new Error(message));
       });
