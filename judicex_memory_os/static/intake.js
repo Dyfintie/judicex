@@ -34,6 +34,33 @@ let copilotBusy = false;
 let syncRoomMatter;
 let restoreSavedDraft;
 let previewRequest;
+let activeLawyerPane = "review";
+let copilotUnread = 0;
+
+function setLawyerPane(pane) {
+  if (!lawyer) return;
+  activeLawyerPane = pane === "copilot" ? "copilot" : "review";
+  const reviewTab = byId("tab-review");
+  const copilotTab = byId("tab-copilot");
+  const reviewPane = byId("lawyer-pane-review");
+  const copilotPane = byId("lawyer-pane-copilot");
+  if (!reviewTab || !copilotTab || !reviewPane || !copilotPane) return;
+  const isCopilot = activeLawyerPane === "copilot";
+  reviewTab.setAttribute("aria-selected", String(!isCopilot));
+  copilotTab.setAttribute("aria-selected", String(isCopilot));
+  reviewPane.hidden = isCopilot;
+  copilotPane.hidden = !isCopilot;
+  if (isCopilot) {
+    copilotUnread = 0;
+    const badge = byId("copilot-count");
+    if (badge) {
+      badge.hidden = true;
+      badge.textContent = "0";
+    }
+    const scroll = copilotPane.closest(".panel-scroll");
+    if (scroll) scroll.scrollTop = scroll.scrollHeight;
+  }
+}
 
 async function requestJson(url, options = {}) {
   return readJsonResponse(await fetch(url, { cache: "no-store", ...options }));
@@ -333,6 +360,17 @@ function updateCopilotControls() {
   for (const control of document.querySelectorAll("#copilot-send, #copilot-query, [data-query]")) {
     control.disabled = disabled;
   }
+  const emptyNote = byId("copilot-empty-note");
+  const statusEl = byId("copilot-status");
+  if (!room) {
+    if (emptyNote) emptyNote.textContent = "Create an invitation and connect with the client to start using Copilot.";
+  } else if (!copilotAvailable) {
+    if (emptyNote) emptyNote.textContent = "Copilot requires a configured local or hosted intake model. Rule-based intake review remains active.";
+    if (statusEl && !statusEl.textContent) statusEl.textContent = "Copilot unavailable (no intake model configured).";
+  } else {
+    if (emptyNote) emptyNote.textContent = "Ask about uploaded files, transcript statements, or inconsistencies.";
+    if (statusEl && statusEl.textContent === "Copilot unavailable (no intake model configured).") statusEl.textContent = "";
+  }
 }
 
 async function readCopilotStream(response, onEvent) {
@@ -369,6 +407,9 @@ async function readCopilotStream(response, onEvent) {
 
 async function askCopilot(question) {
   if (!question || copilotBusy || !copilotAvailable) return;
+  setLawyerPane("copilot");
+  const empty = byId("copilot-empty");
+  if (empty) empty.hidden = true;
   const log = byId("copilot-log");
   const prompt = document.createElement("p");
   prompt.className = "copilot-question";
@@ -436,6 +477,14 @@ async function askCopilot(question) {
     if (citations.childElementCount) log.append(citations);
     scroll.scrollTop = scroll.scrollHeight;
     byId("copilot-status").textContent = "";
+    if (activeLawyerPane !== "copilot") {
+      copilotUnread++;
+      const badge = byId("copilot-count");
+      if (badge) {
+        badge.textContent = String(copilotUnread);
+        badge.hidden = false;
+      }
+    }
   } catch (error) {
     activity.dataset.state = "error";
     summary.textContent = answer.hidden ? "Copilot could not answer" : "Answer incomplete";
@@ -897,6 +946,51 @@ if (lawyer) {
     feedback.textContent = message;
     feedback.dataset.error = String(error);
   }
+
+  byId("tab-review")?.addEventListener("click", () => setLawyerPane("review"));
+  byId("tab-copilot")?.addEventListener("click", () => setLawyerPane("copilot"));
+  byId("copilot-query")?.addEventListener("focus", () => {
+    setLawyerPane("copilot");
+  });
+  const grid = document.querySelector(".workspace-grid");
+  const panel = byId("lawyer-side-panel");
+  const expandBtn = byId("panel-expand");
+  const collapseBtn = byId("panel-collapse");
+  const reopenBtn = byId("panel-reopen");
+  expandBtn?.addEventListener("click", () => {
+    if (!grid) return;
+    const expanded = grid.classList.toggle("is-panel-expanded");
+    expandBtn.setAttribute("aria-pressed", String(expanded));
+    expandBtn.textContent = expanded ? "Compact" : "Expand";
+  });
+  function setPanelCollapsed(collapsed) {
+    if (!grid || !panel) return;
+    const isMobile = window.matchMedia("(max-width: 760px)").matches;
+    if (isMobile) {
+      panel.classList.toggle("is-mobile-collapsed", collapsed);
+      grid.classList.remove("is-panel-collapsed");
+      if (reopenBtn) reopenBtn.hidden = true;
+      collapseBtn.textContent = collapsed ? "Show" : "Hide";
+      collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    } else {
+      panel.classList.remove("is-mobile-collapsed");
+      grid.classList.toggle("is-panel-collapsed", collapsed);
+      if (reopenBtn) {
+        reopenBtn.hidden = !collapsed;
+        reopenBtn.setAttribute("aria-expanded", String(!collapsed));
+      }
+      collapseBtn.textContent = "Hide";
+      collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+    }
+  }
+  collapseBtn?.addEventListener("click", () => {
+    const isMobile = window.matchMedia("(max-width: 760px)").matches;
+    const currentlyCollapsed = isMobile
+      ? panel?.classList.contains("is-mobile-collapsed")
+      : grid?.classList.contains("is-panel-collapsed");
+    setPanelCollapsed(!currentlyCollapsed);
+  });
+  reopenBtn?.addEventListener("click", () => setPanelCollapsed(false));
 
   function updateMatterLink() {
     const matterId = matterSelect.value;

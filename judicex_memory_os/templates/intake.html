@@ -83,36 +83,55 @@
     </section>
 
     {% if role == "lawyer" %}
-    <aside class="side-panel copilot-panel" aria-label="Intake Copilot">
+    <button id="panel-reopen" class="secondary panel-reopen" type="button" hidden aria-expanded="false" aria-controls="lawyer-side-panel">Open Review &amp; Copilot</button>
+    <aside id="lawyer-side-panel" class="side-panel copilot-panel" aria-label="Lawyer review and Copilot">
       <header class="panel-header">
-        <div class="panel-title"><span class="panel-icon" aria-hidden="true">✦</span><h2>Copilot</h2></div>
+        <div class="panel-header-top">
+          <div class="panel-title"><span class="panel-icon" aria-hidden="true">✦</span><h2>Workspace &amp; Copilot</h2></div>
+          <div class="panel-tools" role="group" aria-label="Panel layout controls">
+            <button id="panel-expand" class="secondary panel-tool" type="button" aria-pressed="false" title="Widen panel">Expand</button>
+            <button id="panel-collapse" class="secondary panel-tool" type="button" aria-expanded="true" aria-controls="lawyer-side-panel" title="Collapse panel">Hide</button>
+          </div>
+        </div>
         <p id="intake-agent-status">Connect a consultation to begin.</p>
+        <div class="panel-tabs" role="tablist" aria-label="Lawyer panel sections">
+          <button id="tab-review" class="panel-tab" type="button" role="tab" aria-selected="true" aria-controls="lawyer-pane-review">Intake review</button>
+          <button id="tab-copilot" class="panel-tab" type="button" role="tab" aria-selected="false" aria-controls="lawyer-pane-copilot">Copilot <span id="copilot-count" class="counter" hidden>0</span></button>
+        </div>
       </header>
       <div class="panel-scroll">
-        <section class="panel-section" aria-labelledby="questions-heading">
-          <div class="section-heading"><h3 id="questions-heading">Ask next</h3><span id="question-count" class="counter" hidden></span></div>
-          <p id="next-step" role="status" class="visually-hidden"></p>
-          <ol id="next-questions" class="questions"><li class="panel-empty">Suggested questions appear here as the intake starts.</li></ol>
-        </section>
-        <section class="panel-section">
-          <div class="section-heading" id="review-summary"><h3>Intake form</h3><span id="form-progress" class="counter">0 of 5 checked</span></div>
-          <div id="form" class="draft-form"></div>
-          <details class="notes">
-            <summary>Lawyer notes</summary>
-            <label class="visually-hidden" for="notes">Lawyer notes</label>
-            <textarea id="notes" rows="3" maxlength="2000" placeholder="Add a note for the matter"></textarea>
-          </details>
-          <div class="draft-actions">
-            <button id="save" class="secondary" disabled>Save reviewed draft to matter</button>
-            <a id="saved" hidden>Download reviewed draft</a>
+        <div id="lawyer-pane-review" role="tabpanel" aria-labelledby="tab-review">
+          <section class="panel-section" aria-labelledby="questions-heading">
+            <div class="section-heading"><h3 id="questions-heading">Ask next</h3><span id="question-count" class="counter" hidden></span></div>
+            <p id="next-step" role="status" class="visually-hidden"></p>
+            <ol id="next-questions" class="questions"><li class="panel-empty">Suggested questions appear here as the intake starts.</li></ol>
+          </section>
+          <section class="panel-section">
+            <div class="section-heading" id="review-summary"><h3>Intake form</h3><span id="form-progress" class="counter">0 of 5 checked</span></div>
+            <div id="form" class="draft-form"></div>
+            <details class="notes">
+              <summary>Lawyer notes</summary>
+              <label class="visually-hidden" for="notes">Lawyer notes</label>
+              <textarea id="notes" rows="3" maxlength="2000" placeholder="Add a note for the matter"></textarea>
+            </details>
+            <div class="draft-actions">
+              <button id="save" class="secondary" disabled>Save reviewed draft to matter</button>
+              <a id="saved" hidden>Download reviewed draft</a>
+            </div>
+          </section>
+          <section class="panel-section">
+            <div class="section-heading"><h3>Client uploads</h3><a class="subtle-link" id="matter-documents" target="_blank" rel="noopener" hidden>Open matter documents</a></div>
+            <p id="no-files" class="panel-empty">Client files will appear here.</p>
+            <ul id="files" class="file-list"></ul>
+          </section>
+        </div>
+        <div id="lawyer-pane-copilot" role="tabpanel" aria-labelledby="tab-copilot" hidden>
+          <div id="copilot-empty" class="copilot-empty">
+            <p class="copilot-empty-title">Consultation Copilot</p>
+            <p id="copilot-empty-note" class="panel-empty">Ask questions about uploaded files, transcript statements, or inconsistencies once a consultation room is active.</p>
           </div>
-        </section>
-        <section class="panel-section">
-          <div class="section-heading"><h3>Client uploads</h3><a class="subtle-link" id="matter-documents" target="_blank" rel="noopener" hidden>Open matter documents</a></div>
-          <p id="no-files" class="panel-empty">Client files will appear here.</p>
-          <ul id="files" class="file-list"></ul>
-        </section>
-        <div id="copilot-log" class="copilot-log" aria-label="Copilot conversation" aria-live="polite"></div>
+          <div id="copilot-log" class="copilot-log" aria-label="Copilot conversation" aria-live="polite"></div>
+        </div>
       </div>
       <div class="composer">
         <div class="quick-actions" aria-label="Suggested Copilot tasks">
