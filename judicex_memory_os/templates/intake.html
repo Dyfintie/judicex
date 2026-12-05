@@ -38,6 +38,29 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
 #transcript li, #captions li { margin-bottom: 7px; overflow-wrap: anywhere; }
 #status { min-height: 1.5em; }
 #saved:not([hidden]) { display: inline-block; margin: 8px 0; }
+.upload-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
+.upload-item button { padding: 4px 10px; font-size: .88rem; }
+.invoice-preview { margin-top: 12px; padding: 12px; border: 1px solid #bdcdd8; border-radius: 8px; background: #f8fbfc; }
+.invoice-preview-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.invoice-preview pre { margin: 0; max-height: 240px; overflow: auto; white-space: pre-wrap; font-size: .9rem; background: white; padding: 10px; border: 1px solid #cedce4; border-radius: 6px; }
+.invoice-preview iframe { width: 100%; height: 280px; border: 1px solid #cedce4; border-radius: 6px; background: white; }
+.invoice-preview img { max-width: 100%; max-height: 280px; border: 1px solid #cedce4; border-radius: 6px; }
+.review-summary { margin: 10px 0; padding: 10px 12px; border-radius: 8px; border: 1px solid #cedce4; background: #f5f9fb; font-size: .92rem; }
+.field-card { margin: 12px 0; padding: 12px; border: 1px solid #cedce4; border-left: 4px solid #8fa8ba; border-radius: 8px; background: #fbfdfe; }
+.field-card[data-status="suggested"] { border-left-color: #0f766e; }
+.field-card[data-status="missing"] { border-left-color: #b45309; background: #fffdf7; }
+.field-card[data-status="conflicting"] { border-left-color: #b91c1c; background: #fff9f9; }
+.field-card[data-status="edited"] { border-left-color: #1d4ed8; background: #f8fbff; }
+.field-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.field-head label { margin: 0; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: .78rem; font-weight: 600; background: #e2ecf2; color: #1a3450; }
+.badge--suggested { background: #ccfbf1; color: #115e59; }
+.badge--missing { background: #fef3c7; color: #92400e; }
+.badge--conflicting { background: #fee2e2; color: #991b1b; }
+.badge--edited { background: #dbeafe; color: #1e40af; }
+.candidate-list { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.candidate-chip { padding: 4px 9px; font-size: .85rem; }
+.empty-review { color: #3a5368; font-size: .95rem; }
 @media (max-width: 770px) { .grid { grid-template-columns: 1fr; } body { padding: 12px; } }
 </style>
 <script defer src="{{ url_for('static', filename='intake.js') }}"></script>
@@ -129,6 +152,18 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
     </form>
     {% endif %}
     <ul id="files"></ul>
+    {% if role == "lawyer" %}
+    <div id="invoice-preview" class="invoice-preview" hidden>
+      <div class="invoice-preview-head">
+        <strong id="invoice-preview-title">Document preview</strong>
+        <div class="row">
+          <a id="invoice-preview-download" target="_blank" rel="noopener">Download original</a>
+          <button id="invoice-preview-close" class="secondary" type="button">Close preview</button>
+        </div>
+      </div>
+      <div id="invoice-preview-body"></div>
+    </div>
+    {% endif %}
   </article>
   {% if role == "lawyer" %}
   <article>
@@ -136,7 +171,8 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
     <p>Check each suggested value against the numbered client statements and uploaded invoice. Leave anything you cannot confirm blank. It will appear as “Pending” in the saved draft.</p>
     <p id="next-step" role="status" aria-live="polite"></p>
     <p id="intake-agent-status" hidden></p>
-    <div id="form"></div>
+    <div id="review-summary" class="review-summary" hidden></div>
+    <div id="form"><p class="empty-review">Create an invitation to review the five intake fields and client statements.</p></div>
     <label for="notes">Lawyer notes</label>
     <textarea id="notes" rows="3" maxlength="2000"></textarea>
     <button id="save" disabled>Save reviewed draft to matter</button>

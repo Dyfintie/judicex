@@ -66,13 +66,97 @@ function list(id, entries) {
     if (typeof entry === "string") {
       item.textContent = entry;
     } else {
+      item.className = "upload-item";
       const link = document.createElement("a");
       link.textContent = entry.filename;
       link.href = `/api/matter-documents/${encodeURIComponent(entry.document_id)}/download`;
       item.append(link);
+      if (lawyer && id === "files") {
+        const previewBtn = document.createElement("button");
+        previewBtn.type = "button";
+        previewBtn.className = "secondary";
+        previewBtn.textContent = "Preview";
+        previewBtn.addEventListener("click", () => openUploadPreview(entry));
+        item.append(previewBtn);
+      }
     }
     return item;
   }));
+}
+
+async function openUploadPreview(entry) {
+  const panel = byId("invoice-preview");
+  const titleEl = byId("invoice-preview-title");
+  const downloadEl = byId("invoice-preview-download");
+  const bodyEl = byId("invoice-preview-body");
+  if (!panel || !bodyEl) return;
+  panel.hidden = false;
+  titleEl.textContent = entry.filename || "Uploaded document";
+  downloadEl.href = `/api/matter-documents/${encodeURIComponent(entry.document_id)}/download`;
+  const loading = document.createElement("small");
+  loading.textContent = "Loading document preview…";
+  bodyEl.replaceChildren(loading);
+  try {
+    const payload = await requestJson(`/api/matter-documents/${encodeURIComponent(entry.document_id)}/preview`);
+    const doc = payload.document || {};
+    const preview = payload.preview || {};
+    titleEl.textContent = doc.metadata?.uploaded_filename || doc.title || entry.filename || "Uploaded document";
+    const nodes = [];
+    if (preview.viewer === "pdf" && preview.source_url) {
+      const frame = document.createElement("iframe");
+      frame.src = preview.source_url;
+      frame.title = titleEl.textContent;
+      nodes.push(frame);
+    } else if (preview.viewer === "image" && preview.source_url) {
+      const img = document.createElement("img");
+      img.src = preview.source_url;
+      img.alt = titleEl.textContent;
+      nodes.push(img);
+    }
+    const text = (doc.content || preview.content || "").trim();
+    if (text || !nodes.length) {
+      const pre = document.createElement("pre");
+      pre.textContent = text || "No extracted text preview is available. Use Download original to inspect the file.";
+      nodes.push(pre);
+    }
+    bodyEl.replaceChildren(...nodes);
+  } catch (error) {
+    const err = document.createElement("small");
+    err.textContent = error.message || "Could not load document preview.";
+    bodyEl.replaceChildren(err);
+  }
+}
+
+byId("invoice-preview-close")?.addEventListener("click", () => {
+  const panel = byId("invoice-preview");
+  if (panel) panel.hidden = true;
+});
+
+function refreshFieldCardState(key, field, record) {
+  const { card, input, badge, resetBtn } = record;
+  const edited = input.dataset.edited === "true";
+  const current = input.value.trim();
+  let effectiveStatus = field.status;
+  let badgeText = {
+    suggested: "Suggested · needs review",
+    missing: "Missing · Pending if blank",
+    conflicting: "Conflicting · resolve below",
+  }[field.status] || field.status;
+
+  if (edited && current) {
+    effectiveStatus = "edited";
+    const matchesCandidate = field.candidates.some((c) => c.value === current);
+    badgeText = matchesCandidate ? "Confirmed by lawyer" : "Corrected by lawyer";
+  } else if (edited && !current && field.status === "suggested") {
+    effectiveStatus = "missing";
+    badgeText = "Cleared · Pending if blank";
+  }
+  card.dataset.status = effectiveStatus;
+  badge.className = `badge badge--${effectiveStatus}`;
+  badge.textContent = badgeText;
+  if (resetBtn) {
+    resetBtn.hidden = !(field.status === "suggested" && edited && current !== field.value);
+  }
 }
 
 function updateForm(state) {
@@ -96,22 +180,56 @@ function updateForm(state) {
       local: "Local form suggestions are active.",
     }[state.agent_status];
   }
+  const formRoot = byId("form");
+  if (!formInputs.size) formRoot.replaceChildren();
+  const counts = { suggested: 0, missing: 0, conflicting: 0, edited: 0 };
   for (const [key, field] of Object.entries(state.form)) {
     if (!formInputs.has(key)) {
+      const card = document.createElement("div");
+      card.className = "field-card";
+      const head = document.createElement("div");
+      head.className = "field-head";
       const input = document.createElement("input");
       input.id = `field-${key}`;
       input.maxLength = 250;
-      input.addEventListener("input", () => { input.dataset.edited = "true"; });
       const label = document.createElement("label");
       label.htmlFor = input.id;
       label.textContent = field.label;
+      const badge = document.createElement("span");
+      badge.className = "badge";
+      head.append(label, badge);
+
+      const resetBtn = document.createElement("button");
+      resetBtn.type = "button";
+      resetBtn.className = "secondary candidate-chip";
+      resetBtn.textContent = "Use suggestion";
+      resetBtn.hidden = true;
+
+      const candidatesBox = document.createElement("div");
+      candidatesBox.className = "candidate-list";
+      candidatesBox.hidden = true;
+
       const evidence = document.createElement("small");
       evidence.id = `source-${key}`;
       input.setAttribute("aria-describedby", evidence.id);
-      byId("form").append(label, input, evidence);
-      formInputs.set(key, { input, evidence });
+
+      const record = { card, input, badge, candidatesBox, evidence, resetBtn, field };
+      input.addEventListener("input", () => {
+        input.dataset.edited = "true";
+        refreshFieldCardState(key, record.field, record);
+      });
+      resetBtn.addEventListener("click", () => {
+        delete input.dataset.edited;
+        input.value = record.field.value;
+        refreshFieldCardState(key, record.field, record);
+      });
+      card.append(head, input, candidatesBox, resetBtn, evidence);
+      formRoot.append(card);
+      formInputs.set(key, record);
     }
-    const { input, evidence } = formInputs.get(key);
+    const record = formInputs.get(key);
+    record.field = field;
+    const { input, candidatesBox, evidence } = record;
     if (!input.dataset.edited && input !== document.activeElement) input.value = field.value;
     const citations = field.candidates.map(({ value, turns, quote }) => {
       const source = turns.length === 1 ? "statement" : "statements";
@@ -122,6 +240,33 @@ function updateForm(state) {
       ? "The statements disagree. Check the source and enter the confirmed value."
       : field.question;
     evidence.textContent = [citations.join(" · "), prompt, ...hints].filter(Boolean).join(" — ");
+
+    if (field.status === "conflicting" && field.candidates.length > 1) {
+      candidatesBox.hidden = false;
+      candidatesBox.replaceChildren(...field.candidates.map((candidate) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "secondary candidate-chip";
+        const source = candidate.turns.length === 1 ? "statement" : "statements";
+        chip.textContent = `Use “${candidate.value}” (${source} ${candidate.turns.join(", ")})`;
+        chip.addEventListener("click", () => {
+          input.value = candidate.value;
+          input.dataset.edited = "true";
+          refreshFieldCardState(key, record.field, record);
+        });
+        return chip;
+      }));
+    } else {
+      candidatesBox.hidden = true;
+      candidatesBox.replaceChildren();
+    }
+    refreshFieldCardState(key, field, record);
+    counts[record.card.dataset.status] = (counts[record.card.dataset.status] || 0) + 1;
+  }
+  const summary = byId("review-summary");
+  if (summary) {
+    summary.hidden = false;
+    summary.textContent = `Review status: ${counts.edited} lawyer-confirmed · ${counts.suggested} suggested · ${counts.missing} missing · ${counts.conflicting} conflicting`;
   }
   if (state.saved) {
     byId("saved").href = `/api/matter-documents/${encodeURIComponent(state.saved)}/download`;
