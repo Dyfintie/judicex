@@ -281,7 +281,7 @@ class OpenAICompatibleClient:
         self.api_key_required = api_key_required
         self.timeout = timeout
 
-    def chat(self, model: str, messages: list[dict[str, str]], temperature: float = 0.0) -> str:
+    def _chat_params(self, model, messages, temperature, *, stream):
         if self.api_key_required and not self.api_key:
             raise RuntimeError(f"Configure {self.provider_label}: missing API key.")
         headers = {"Content-Type": "application/json"}
@@ -291,13 +291,48 @@ class OpenAICompatibleClient:
             "model": model,
             "messages": messages,
             "temperature": temperature,
-            "stream": False,
+            "stream": stream,
         }
+        return payload, headers
+
+    def chat(self, model: str, messages: list[dict[str, str]], temperature: float = 0.0) -> str:
+        payload, headers = self._chat_params(model, messages, temperature, stream=False)
         body = _post_json(f"{self.base_url}/chat/completions", payload, headers=headers, timeout=self.timeout)
         try:
             return str(body["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError) as exc:
             raise RuntimeError(f"Unexpected response from {self.provider_label}: {body}") from exc
+
+    def stream_chat(self, model: str, messages: list[dict[str, str]], temperature: float = 0.0):
+        payload, headers = self._chat_params(model, messages, temperature, stream=True)
+        headers["Accept"] = "text/event-stream"
+        request = _json_post_request(f"{self.base_url}/chat/completions", payload, headers)
+        with urlopen(request, timeout=self.timeout) as response:
+            if response.headers.get_content_type() == "application/json":
+                yield json.load(response)["choices"][0]["message"]["content"]
+                return
+            data = []
+            finished = False
+            for line in response:
+                line = line.rstrip(b"\r\n")
+                if line.startswith(b"data:"):
+                    data.append(line[5:].lstrip(b" "))
+                if line or not data:
+                    continue
+                raw = b"\n".join(data)
+                data.clear()
+                if raw == b"[DONE]":
+                    return
+                message = json.loads(raw)
+                if message.get("error"):
+                    raise RuntimeError("The model reported a streaming error.")
+                for choice in message.get("choices", []):
+                    content = (choice.get("delta") or {}).get("content")
+                    if isinstance(content, str) and content:
+                        yield content
+                    finished |= bool(choice.get("finish_reason"))
+            if not finished:
+                raise RuntimeError("The model stream ended before completion.")
 
 
 class AnthropicClient:
@@ -348,17 +383,21 @@ class NoLLMClient:
         raise RuntimeError("LLM provider is disabled in settings.")
 
 
-def _post_json(url: str, payload: dict[str, Any], *, headers: dict[str, str], timeout: int) -> dict[str, Any]:
+def _json_post_request(url, payload, headers):
     final_headers = {
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Judicex/0.2.0",
         **headers,
     }
-    request = Request(
+    return Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers=final_headers,
         method="POST",
     )
+
+
+def _post_json(url: str, payload: dict[str, Any], *, headers: dict[str, str], timeout: int) -> dict[str, Any]:
+    request = _json_post_request(url, payload, headers)
     try:
         with urlopen(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))

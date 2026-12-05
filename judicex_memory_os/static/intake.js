@@ -33,7 +33,10 @@ let copilotAvailable = false;
 let copilotBusy = false;
 
 async function requestJson(url, options = {}) {
-  const response = await fetch(url, { cache: "no-store", ...options });
+  return readJsonResponse(await fetch(url, { cache: "no-store", ...options }));
+}
+
+async function readJsonResponse(response) {
   if (response.headers.get("content-type")?.includes("application/json")) {
     const result = await response.json();
     if (response.ok) return result;
@@ -47,7 +50,7 @@ async function requestJson(url, options = {}) {
   throw failure;
 }
 
-function roomRequest(body, suffix = "") {
+function roomRequest(body, suffix = "", { stream = false } = {}) {
   const headers = lawyer ? {} : { Authorization: `Bearer ${invite}` };
   let data = body;
   if (body instanceof Blob) {
@@ -56,9 +59,15 @@ function roomRequest(body, suffix = "") {
     headers["Content-Type"] = "application/json";
     data = JSON.stringify(body);
   }
-  return requestJson(`/api/intake/${lawyer ? "rooms" : "client"}/${encodeURIComponent(room)}${suffix}`, {
+  const url = `/api/intake/${lawyer ? "rooms" : "client"}/${encodeURIComponent(room)}${suffix}`;
+  const options = {
     headers, method: body ? "POST" : "GET", body: data,
-  });
+  };
+  if (stream) {
+    headers.Accept = "application/x-ndjson";
+    return fetch(url, { cache: "no-store", ...options }).then((response) => response.ok ? response : readJsonResponse(response));
+  }
+  return requestJson(url, options);
 }
 
 function list(id, entries) {
@@ -236,25 +245,88 @@ function updateCopilotControls() {
   }
 }
 
+async function readCopilotStream(response, onEvent) {
+  if (!response.headers.get("content-type")?.includes("application/x-ndjson")) {
+    return readJsonResponse(response);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let result;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      buffer += decoder.decode(value, { stream: !done });
+      const lines = buffer.split("\n");
+      buffer = lines.pop();
+      if (done && buffer.trim()) lines.push(buffer);
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const event = JSON.parse(line);
+        if (event.type === "error") throw new Error(event.message);
+        if (event.type === "result") result = event;
+        else onEvent(event);
+      }
+      if (done) break;
+    }
+    if (!result) throw new Error("Copilot lost its connection before the answer finished.");
+    return result;
+  } finally {
+    await reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}
+
 async function askCopilot(question) {
   if (!question || copilotBusy || !copilotAvailable) return;
   const log = byId("copilot-log");
   const prompt = document.createElement("p");
   prompt.className = "copilot-question";
   prompt.textContent = question;
-  log.append(prompt);
-  byId("copilot-status").textContent = "Reviewing the consultation and uploaded files…";
+  const activity = document.createElement("details");
+  activity.className = "copilot-activity";
+  activity.dataset.state = "working";
+  activity.open = true;
+  const summary = document.createElement("summary");
+  summary.textContent = "Starting Copilot…";
+  const steps = document.createElement("ol");
+  steps.className = "copilot-steps";
+  activity.append(summary, steps);
+  const answer = document.createElement("p");
+  answer.className = "copilot-answer";
+  answer.hidden = true;
+  answer.setAttribute("aria-busy", "true");
+  log.append(prompt, activity, answer);
+  byId("copilot-status").textContent = summary.textContent;
   copilotBusy = true;
   updateCopilotControls();
   const scroll = log.closest(".panel-scroll");
   scroll.scrollTop = scroll.scrollHeight;
   try {
     const fields = Object.fromEntries([...formInputs].map(([key, { input }]) => [key, input.value]));
-    const response = await roomRequest({ query: question, fields }, "/copilot");
-    const answer = document.createElement("p");
-    answer.className = "copilot-answer";
+    const stream = await roomRequest({ query: question, fields }, "/copilot", { stream: true });
+    const response = await readCopilotStream(stream, (event) => {
+      const followLatest = scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 30;
+      if (event.type === "progress") {
+        const step = document.createElement("li");
+        step.textContent = event.message;
+        steps.append(step);
+        summary.textContent = event.message;
+        byId("copilot-status").textContent = event.message;
+      } else if (event.type === "delta") {
+        answer.hidden = false;
+        answer.append(event.text);
+      }
+      if (followLatest) scroll.scrollTop = scroll.scrollHeight;
+    });
+    answer.hidden = false;
     answer.textContent = response.answer;
-    log.append(answer);
+    activity.dataset.state = "done";
+    if (steps.childElementCount) {
+      summary.textContent = "Answer ready";
+    } else {
+      activity.remove();
+    }
     const citations = document.createElement("div");
     citations.className = "copilot-citations";
     for (const source of response.sources) {
@@ -275,8 +347,11 @@ async function askCopilot(question) {
     scroll.scrollTop = scroll.scrollHeight;
     byId("copilot-status").textContent = "";
   } catch (error) {
+    activity.dataset.state = "error";
+    summary.textContent = answer.hidden ? "Copilot could not answer" : "Answer incomplete";
     byId("copilot-status").textContent = error.message;
   } finally {
+    answer.setAttribute("aria-busy", "false");
     copilotBusy = false;
     updateCopilotControls();
     if (!ended) await poll();

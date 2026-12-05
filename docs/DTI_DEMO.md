@@ -103,6 +103,7 @@ Restart the demo from that shell. [LangGraph Graph API](https://docs.langchain.c
 
 - **Ask next** shows up to three questions, with conflicts ahead of missing fields. **Intake form** shows suggestions, their source statements, and which values the lawyer has checked against the evidence. A new conflict clears the check for that field.
 - **Copilot** answers a free-text query or one of the shortcuts using the draft, client uploads from this room, and the recent transcript when both participants consent. Use **Check draft** to compare the fields against the files, or **Draft summary** for a reviewable case summary. Open the cited file or transcript line to validate the answer.
+- While Copilot is working, its activity panel shows which files it reads or extracts and when it starts writing. The answer appears as it arrives. Citations remain available after the answer completes.
 - PDF, DOCX and text uploads reuse the matter's extracted text. For an image or scanned PDF, asking Copilot about the uploads runs local English OCR if Tesseract and its English language data are available. Scanned PDFs also require Poppler's `pdftoppm`. The demo reads the first six scan pages and labels partial or unreadable extracts.
 
 To use Antigravity with EasyCLIProxyAPI, sign in with Google under the proxy’s **Antigravity** provider. On this laptop, the local proxy uses port 8317. Find the exact Gemini model ID available to the account:

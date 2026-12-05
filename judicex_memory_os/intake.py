@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import io
+import json
 import os
 import re
 import tempfile
 import wave
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
@@ -16,7 +18,7 @@ from threading import Lock
 from time import monotonic
 from zipfile import BadZipFile
 
-from flask import abort, jsonify, render_template, request
+from flask import Response, abort, jsonify, render_template, request
 
 from .intake_agent import make_intake_agent
 from .intake_extraction import FIELDS
@@ -338,60 +340,111 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             turns = room["turns"][:] if consented else []
             history = room["copilot"][-4:] if consented else []
             snapshot = {**review_state(room), "turns": room["turns"][:]}
-        try:
-            docs = []
-            source_map = {}
-            with store() as memory:
-                for index, upload in enumerate(uploads, 1):
-                    doc_id = upload["document_id"]
-                    document = memory.get_matter_document(doc_id)
-                    if not document or document["matter_id"] != room["matter_id"]:
-                        continue
-                    cached = room["file_text"].get(doc_id)
-                    if cached is None or cached["version"] != document.get("updated_at"):
-                        text, status = attachment_text(document) if attachment_text else (document["content"], "ready")
-                        cached = {"text": text, "status": status, "version": document.get("updated_at")}
-                        with lock:
-                            room["file_text"][doc_id] = cached
-                    source_id = f"D{index}"
-                    docs.append({
-                        "id": source_id, "filename": upload["filename"],
-                        "text": cached["text"][:6500], "status": cached["status"],
-                        "excerpt_only": len(cached["text"]) > 6500,
-                    })
-                    source_map[source_id] = {"id": source_id, "label": upload["filename"], "document_id": doc_id}
-            with lock:
-                if consent_revision != room["consent_revision"]:
-                    turns, history = [], []
-            transcript = []
-            for index, turn in enumerate(turns, 1):
-                if index > len(turns) - 24:
-                    source_id = f"T{index}"
-                    transcript.append({"id": source_id, "speaker": turn.get("speaker", "client"), "text": turn["text"]})
-                    source_map[source_id] = {"id": source_id, "label": f"Transcript {index}", "turn": index}
-            submitted = payload.get("fields")
-            submitted = submitted if isinstance(submitted, dict) else {}
-            fields = {}
-            for key, field in advance(snapshot)["form"].items():
-                entered = submitted.get(key)
-                fields[field["label"]] = {
-                    "status": field["status"],
-                    "suggested": field["value"] if turns else "",
-                    "current": entered[:250] if isinstance(entered, str) else "",
-                }
-            answer, ids = agent.ask(query, fields, transcript, docs, history)
-            sources = [
-                source_map[key] for key in dict.fromkeys(x for x in ids if isinstance(x, str)) if key in source_map
-            ] if isinstance(ids, list) else []
-            with lock:
-                room["copilot"] = (room["copilot"] + [{"question": query, "answer": answer}])[-4:]
-            return jsonify(answer=answer, sources=sources)
-        except Exception as error:
-            app.logger.warning("Intake Copilot request failed (%s)", type(error).__name__)
-            abort(502, "Copilot could not answer right now. Check the proxy and try again.")
-        finally:
+
+        def copilot_events():
+            try:
+                yield {"type": "progress", "message": "Reading the intake draft"}
+                docs = []
+                source_map = {}
+                with store() as memory:
+                    for index, upload in enumerate(uploads, 1):
+                        doc_id = upload["document_id"]
+                        document = memory.get_matter_document(doc_id)
+                        if not document or document["matter_id"] != room["matter_id"]:
+                            continue
+                        cached = room["file_text"].get(doc_id)
+                        if cached is None or cached["version"] != document.get("updated_at"):
+                            action = "Extracting text from" if upload["text_status"] == "needs_ocr" else "Reading"
+                            yield {"type": "progress", "message": f"{action} {upload['filename']}"}
+                            text, status = attachment_text(document) if attachment_text else (document["content"], "ready")
+                            cached = {"text": text, "status": status, "version": document.get("updated_at")}
+                            with lock:
+                                room["file_text"][doc_id] = cached
+                        elif cached["status"] != "unreadable":
+                            yield {"type": "progress", "message": f"Using extracted text from {upload['filename']}"}
+                        if cached["status"] == "unreadable":
+                            yield {"type": "progress", "message": f"No readable text in {upload['filename']}"}
+                        source_id = f"D{index}"
+                        docs.append({
+                            "id": source_id, "filename": upload["filename"],
+                            "text": cached["text"][:6500], "status": cached["status"],
+                            "excerpt_only": len(cached["text"]) > 6500,
+                        })
+                        source_map[source_id] = {"id": source_id, "label": upload["filename"], "document_id": doc_id}
+                with lock:
+                    window, prior = (turns, history) if consent_revision == room["consent_revision"] else ([], [])
+                transcript = []
+                for index, turn in enumerate(window, 1):
+                    if index > len(window) - 24:
+                        source_id = f"T{index}"
+                        transcript.append({"id": source_id, "speaker": turn.get("speaker", "client"), "text": turn["text"]})
+                        source_map[source_id] = {"id": source_id, "label": f"Transcript {index}", "turn": index}
+                submitted = payload.get("fields")
+                submitted = submitted if isinstance(submitted, dict) else {}
+                fields = {}
+                for key, field in advance(snapshot)["form"].items():
+                    entered = submitted.get(key)
+                    fields[field["label"]] = {
+                        "status": field["status"],
+                        "suggested": field["value"] if window else "",
+                        "current": entered[:250] if isinstance(entered, str) else "",
+                    }
+                yield {"type": "progress", "message": f"Waiting for the model · {len(transcript)} transcript lines, {len(docs)} files"}
+                if streaming:
+                    answer = ""
+                    with closing(agent.stream_answer(query, fields, transcript, docs, prior)) as chunks:
+                        for chunk in chunks:
+                            if not answer:
+                                chunk = chunk.lstrip()
+                                if not chunk:
+                                    continue
+                                yield {"type": "progress", "message": "Writing the answer"}
+                            chunk = chunk[:6000 - len(answer)]
+                            answer += chunk
+                            yield {"type": "delta", "text": chunk}
+                            if len(answer) >= 6000:
+                                break
+                    answer = answer.rstrip()
+                    if not answer:
+                        raise ValueError("The model returned an empty answer.")
+                    ids = re.findall(r"\[([DT]\d+)\]", answer)
+                else:
+                    answer, ids = agent.ask(query, fields, transcript, docs, prior)
+                sources = [
+                    source_map[key] for key in dict.fromkeys(x for x in ids if isinstance(x, str)) if key in source_map
+                ] if isinstance(ids, list) else []
+                with lock:
+                    room["copilot"] = (room["copilot"] + [{"question": query, "answer": answer}])[-4:]
+                yield {"type": "result", "answer": answer, "sources": sources}
+            except Exception as error:
+                app.logger.warning("Intake Copilot request failed (%s)", type(error).__name__)
+                yield {"type": "error", "message": "Copilot could not finish the answer. Check the proxy and try again."}
+
+        streaming = request.accept_mimetypes.best == "application/x-ndjson"
+
+        def release_copilot():
             with lock:
                 room["copilot_busy"] = False
+
+        if streaming:
+            def stream():
+                with closing(copilot_events()) as events:
+                    for event in events:
+                        yield json.dumps(event, ensure_ascii=False) + "\n"
+
+            response = Response(stream(), mimetype="application/x-ndjson")
+            response.headers["X-Accel-Buffering"] = "no"
+            response.call_on_close(release_copilot)
+            return response
+
+        try:
+            for event in copilot_events():
+                if event["type"] == "result":
+                    return jsonify(answer=event["answer"], sources=event["sources"])
+                if event["type"] == "error":
+                    abort(502, event["message"])
+        finally:
+            release_copilot()
 
     @app.post("/api/intake/client/<room_id>/caption")
     @app.post("/api/intake/rooms/<room_id>/caption")

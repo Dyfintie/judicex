@@ -3,11 +3,13 @@ import json
 import tempfile
 import unittest
 import wave
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
+from judicex_memory_os.llm_provider import OpenAICompatibleClient
 from judicex_memory_os.web_app import create_app
 
 
@@ -324,6 +326,38 @@ class IntakeClientPortalTests(unittest.TestCase):
             _, _, transcript, documents, _ = make_agent.return_value.ask.call_args.args
             self.assertFalse(transcript)
             self.assertEqual([document["filename"] for document in documents], ["invoice.txt"])
+
+            make_agent.return_value.stream_answer.side_effect = lambda *args: (
+                text for text in ["The invoice shows ", "INR 18,000 [D", "1]."]
+            )
+            with lawyer.post(
+                lawyer_url + "/copilot", json=prompt, headers={"Accept": "application/x-ndjson"}, buffered=False,
+            ) as response:
+                self.assertEqual(response.mimetype, "application/x-ndjson")
+                chunks = iter(response.response)
+                first = json.loads(next(chunks))
+                self.assertEqual(first["message"], "Reading the intake draft")
+                make_agent.return_value.stream_answer.assert_not_called()
+                self.assertEqual(lawyer.post(lawyer_url + "/copilot", json=prompt).status_code, 409)
+                events = [json.loads(chunk) for chunk in chunks]
+                self.assertIn("Using extracted text from invoice.txt", [e.get("message") for e in events])
+                self.assertEqual("".join(e["text"] for e in events if e["type"] == "delta"), result.json["answer"])
+                self.assertEqual(events[-1]["sources"], result.json["sources"])
+            self.assertEqual(lawyer.post(lawyer_url + "/copilot", json=prompt).status_code, 200)
+
+    def test_model_stream_forwards_answer_text_only(self):
+        raw = io.BytesIO(
+            b'data: {"choices":[{"delta":{"reasoning_content":"private model trace"}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"The invoice includes "}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"the amount."},"finish_reason":"stop"}]}\n\n'
+            b"data: [DONE]\n\n"
+        )
+        raw.headers = Message()
+        raw.headers["Content-Type"] = "text/event-stream"
+        provider = OpenAICompatibleClient(base_url="http://127.0.0.1:8317/v1", api_key="",
+                                          provider_label="Test", api_key_required=False)
+        with patch("judicex_memory_os.llm_provider.urlopen", return_value=raw):
+            self.assertEqual(list(provider.stream_chat("test", [])), ["The invoice includes ", "the amount."])
 
 
 if __name__ == "__main__":
