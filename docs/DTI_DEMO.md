@@ -119,11 +119,13 @@ Use fictional consultation details when using the demo with a hosted model. The 
 
 | Step | Lawyer | Client |
 | --- | --- | --- |
-| Connect | Choose the matter, create the invitation, and join with camera and mic | Open the copied link in a private window, upload `examples/dti_invoice.txt`, and join the call |
+| Connect | Choose or create the matter inline, create the invitation, and join with camera and mic | Open the copied link in a private window, upload `examples/dti_invoice.txt`, and join the call |
 | Reconnect | If video stalls or fails, either participant can select **Reconnect video**. Select **Rejoin with camera and mic** after the restart. | Keep the same invitation open and select **Rejoin with camera and mic** once the lawyer has rejoined. Uploads and shared statements stay in the room. |
 | Capture | Ask the client for their name and what happened | Check consent. Press **Record my answer**, speak one answer, and press **Stop and transcribe**. Check the text and press **Share statement**. Repeat per answer |
-| Clarify | Watch the form populate. Read the suggested follow-up for the empty due date | Share the due date in the third answer |
-| Review | Open the invoice from **Client uploads**. End the call, check the statements, and save the reviewed draft | See the call-end confirmation |
+| Clarify | Watch the form populate with per-field review badges. Read the suggested follow-up for the empty due date | Share the due date in the third answer |
+| Review | Preview or download the invoice from **Client uploads**, resolve any conflicting candidates, add notes, end the call, and save the reviewed draft (including source references) | See the call-end confirmation |
+
+![Lawyer workspace showing selected matter, inline invoice preview, conflicting due-date candidates, and client statements](screenshots/dti-lawyer-workspace.png)
 
 ![Client reviewing a typed statement before sharing it with the lawyer](screenshots/dti-client-statement.png)
 

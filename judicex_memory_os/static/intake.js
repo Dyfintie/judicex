@@ -183,7 +183,13 @@ function updateForm(state) {
   const formRoot = byId("form");
   if (!formInputs.size) formRoot.replaceChildren();
   const counts = { suggested: 0, missing: 0, conflicting: 0, edited: 0 };
-  for (const [key, field] of Object.entries(state.form)) {
+  const fieldOrder = ["client", "other_party", "amount", "sent_date", "due_date"];
+  const orderedKeys = [
+    ...fieldOrder.filter((key) => key in state.form),
+    ...Object.keys(state.form).filter((key) => !fieldOrder.includes(key)),
+  ];
+  for (const key of orderedKeys) {
+    const field = state.form[key];
     if (!formInputs.has(key)) {
       const card = document.createElement("div");
       card.className = "field-card";
