@@ -67,7 +67,16 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
 
     intake_enabled = os.getenv("JUDICEX_INTAKE_DEMO") == "1"
     if intake_enabled:
-        register_intake(app, store, use_langgraph=os.getenv("JUDICEX_INTAKE_WORKFLOW") == "langgraph")
+        try:
+            rtc_config = json.loads(os.getenv("JUDICEX_INTAKE_RTC_CONFIG", "{}"))
+        except json.JSONDecodeError as error:
+            raise ValueError("JUDICEX_INTAKE_RTC_CONFIG must be a JSON object.") from error
+        if not isinstance(rtc_config, dict):
+            raise ValueError("JUDICEX_INTAKE_RTC_CONFIG must be a JSON object.")
+        register_intake(
+            app, store, use_langgraph=os.getenv("JUDICEX_INTAKE_WORKFLOW") == "langgraph",
+            rtc_config=rtc_config,
+        )
 
     @app.before_request
     def require_local_auth():

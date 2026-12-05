@@ -25,7 +25,7 @@ def speech_model():
     return WhisperModel("base.en", device="cpu", compute_type="int8", local_files_only=True)
 
 
-def register_intake(app, store, *, use_langgraph=False):
+def register_intake(app, store, *, use_langgraph=False, rtc_config=None):
     from docx.opc.exceptions import OpcError
     from PIL import UnidentifiedImageError
     from pypdf.errors import PyPdfError
@@ -93,6 +93,7 @@ def register_intake(app, store, *, use_langgraph=False):
             if request.method == "GET":
                 data = {key: room[key] for key in ("offer", "answer", "ended")}
                 data["files"] = [upload["filename"] for upload in room["uploads"]]
+                data["rtc_config"] = rtc_config or {}
                 if role == "lawyer":
                     review = advance({key: room[key] for key in ("turns", "ended", "saved")})
                     data.update(review, uploads=room["uploads"])

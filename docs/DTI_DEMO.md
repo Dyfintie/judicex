@@ -49,6 +49,25 @@ JUDICEX_INTAKE_DEMO=1 JUDICEX_LOCAL_PASSWORD='dti-demo-only' \
 
 Open [the Judicex workspace](http://127.0.0.1:5051/matters) in Firefox. Use a fresh demo database and fictional details. In the lawyer view, sign in with `dti-demo-only` and create a matter titled **Asha Rao — unpaid invoice**. Open **Video intake demo** from the sidebar. Run the demo on one computer with two Firefox contexts, for example a regular and a private window. Camera and microphone access require localhost or HTTPS. Use headphones or mute the playback on one side to avoid feedback. If the network or device prevents a direct WebRTC connection, the room can still demonstrate uploads and text intake.
 
+### Connect a phone over Tailscale
+
+Use a private HTTPS [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) URL for the lawyer view and create the invitation from that page. The client can then open the same HTTPS origin on the phone. Both devices need access to the same tailnet.
+
+If the direct WebRTC call stalls, start Judicex with `JUDICEX_INTAKE_RTC_CONFIG` set to a JSON `RTCConfiguration`. Provide an authenticated TURN relay reachable from both devices. For example:
+
+```json
+{
+  "iceServers": [{
+    "urls": "turn:relay.example.test:3478?transport=tcp",
+    "username": "<relay-user>",
+    "credential": "<relay-password>"
+  }],
+  "iceTransportPolicy": "relay"
+}
+```
+
+Use credentials from your own relay. Judicex sends this configuration only to the signed-in lawyer and the client with a valid invitation. When an ICE server is configured, the browser requests a smaller video stream for the call.
+
 ### Optional local transcription
 
 Install and cache the English speech model before presenting. Model setup downloads weights once. The intake transcription endpoint uses the local cache and runs on CPU.

@@ -16,6 +16,7 @@ let processing = false;
 let sharedTurn = null;
 let pollTimer;
 let pollVersion = 0;
+let rtcConfig = {};
 
 async function requestJson(url, options = {}) {
   const response = await fetch(url, { cache: "no-store", ...options });
@@ -199,6 +200,7 @@ async function poll() {
   try {
     const state = await roomRequest();
     if (ended || version !== pollVersion) return;
+    rtcConfig = state.rtc_config || {};
     list("files", lawyer ? state.uploads : state.files);
     if (lawyer) updateForm(state);
     if (state.ended) {
@@ -227,7 +229,10 @@ byId("join").addEventListener("click", async () => {
   byId("join").disabled = true;
   try {
     if (!navigator.mediaDevices) throw new Error("Open Judicex on localhost or over HTTPS for camera access.");
-    const media = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    const video = rtcConfig.iceServers?.length
+      ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }
+      : true;
+    const media = await navigator.mediaDevices.getUserMedia({ video, audio: true });
     if (ended) {
       media.getTracks().forEach((track) => track.stop());
       return;
@@ -236,7 +241,7 @@ byId("join").addEventListener("click", async () => {
     byId("local").srcObject = stream;
     updateMediaControls();
 
-    const connection = new RTCPeerConnection();
+    const connection = new RTCPeerConnection(rtcConfig);
     peer = connection;
     for (const track of stream.getTracks()) {
       connection.addTrack(track, stream);

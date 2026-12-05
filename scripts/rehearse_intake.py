@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import json
 import os
 import re
 from pathlib import Path
@@ -57,6 +58,7 @@ def supply_microphone_audio(client, sample):
 
 
 def rehearse(base_url, *, sample=None):
+    rtc_config = json.loads(os.getenv("JUDICEX_INTAKE_RTC_CONFIG", "{}"))
     with sync_playwright() as playwright:
         browser = playwright.firefox.launch(
             executable_path=os.getenv("JUDICEX_FIREFOX_EXECUTABLE") or None,
@@ -64,7 +66,8 @@ def rehearse(base_url, *, sample=None):
                 "media.navigator.streams.fake": True,
                 "media.navigator.permission.disabled": True,
                 "media.autoplay.default": 0,
-                "media.peerconnection.ice.loopback": True,
+                "media.peerconnection.ice.loopback": not rtc_config.get("iceServers"),
+                "network.proxy.type": 0,
             },
         )
         workspace = browser.new_context(accept_downloads=True)
@@ -104,13 +107,26 @@ def rehearse(base_url, *, sample=None):
         assert guest.request.get(base_url + attachment_path).status == 401
 
         lawyer.locator("#join").click()
-        client.locator("#join").click(timeout=15000)
+        try:
+            client.locator("#join").click(timeout=15000)
+        except Exception:
+            print("Lawyer call status:", lawyer.locator("#status").text_content(), flush=True)
+            print("Client call status:", client.locator("#status").text_content(), flush=True)
+            raise
         for page in (lawyer, client):
             expect(page.locator("#status")).to_have_text("Video call connected.", timeout=20000)
             page.wait_for_function("""() => {
               const video = document.querySelector('#remote');
               return video.videoWidth > 0 && video.srcObject?.getAudioTracks().length === 1;
             }""", timeout=15000)
+            if rtc_config.get("iceTransportPolicy") == "relay":
+                page.wait_for_function("""async () => {
+                  const stats = await peer.getStats();
+                  const transport = [...stats.values()].find(item => item.selectedCandidatePairId);
+                  const pair = transport ? stats.get(transport.selectedCandidatePairId)
+                    : [...stats.values()].find(item => item.type === "candidate-pair" && item.nominated && item.state === "succeeded");
+                  return Boolean(pair && stats.get(pair.localCandidateId)?.candidateType === "relay");
+                }""", timeout=10000)
         client.locator("#consent").check()
         client.get_by_role("button", name="Mute mic").click()
         expect(client.get_by_role("button", name="Record my answer")).to_be_disabled()

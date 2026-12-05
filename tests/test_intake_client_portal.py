@@ -1,4 +1,5 @@
 import io
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -59,6 +60,31 @@ class IntakeClientPortalTests(unittest.TestCase):
             self.assertEqual(guest_state.json["files"], [])
             self.assertNotIn("turns", guest_state.json)
             self.assertNotIn("uploads", guest_state.json)
+
+    def test_private_ice_configuration_requires_a_room_invite_or_lawyer_session(self):
+        rtc_config = {
+            "iceServers": [{
+                "urls": "turn:relay.example.test:3478?transport=tcp",
+                "username": "rehearsal",
+                "credential": "fictional-test-credential",
+            }],
+            "iceTransportPolicy": "relay",
+        }
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+            "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",
+            "JUDICEX_INTAKE_RTC_CONFIG": json.dumps(rtc_config),
+        }):
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            guest_url = f"/api/intake/client/{room['id']}"
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            self.assertNotIn(b"fictional-test-credential", client.get("/intake/client").data)
+            self.assertEqual(client.get(guest_url).status_code, 404)
+            self.assertEqual(client.get(lawyer_url).status_code, 401)
+            guest = client.get(guest_url, headers={"Authorization": f"Bearer {room['invite']}"})
+            for response in (guest, lawyer.get(lawyer_url)):
+                self.assertEqual(response.json["rtc_config"], rtc_config)
+                self.assertTrue(response.cache_control.no_store)
 
     def test_client_consent_enforced_for_share_and_transcribe(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
