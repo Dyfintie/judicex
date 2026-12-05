@@ -45,7 +45,14 @@ function roomRequest(body, suffix = "") {
 function list(id, entries) {
   byId(id).replaceChildren(...entries.map((entry) => {
     const item = document.createElement("li");
-    item.textContent = entry;
+    if (typeof entry === "string") {
+      item.textContent = entry;
+    } else {
+      const link = document.createElement("a");
+      link.textContent = entry.filename;
+      link.href = `/api/matter-documents/${encodeURIComponent(entry.document_id)}/download`;
+      item.append(link);
+    }
     return item;
   }));
 }
@@ -135,7 +142,7 @@ async function poll() {
   clearTimeout(pollTimer);
   try {
     const state = await roomRequest();
-    list("files", state.files);
+    list("files", lawyer ? state.uploads : state.files);
     if (lawyer) updateForm(state);
     if (state.ended) {
       stopCall();
@@ -215,8 +222,20 @@ window.addEventListener("pagehide", () => {
 });
 
 if (lawyer) {
+  function updateMatterLink() {
+    const matterId = byId("matter").value;
+    const link = byId("matter-documents");
+    link.hidden = !matterId;
+    if (matterId) link.href = `/documents?matter=${encodeURIComponent(matterId)}`;
+    byId("create").disabled = !matterId;
+  }
+
+  byId("matter").addEventListener("change", updateMatterLink);
   requestJson("/api/state").then(({ matters }) => {
     for (const matter of matters) byId("matter").add(new Option(matter.title, matter.id));
+    const wanted = new URLSearchParams(location.search).get("matter");
+    if (matters.some((matter) => matter.id === wanted)) byId("matter").value = wanted;
+    updateMatterLink();
   }).catch((error) => status(error.message));
   byId("create").addEventListener("click", async () => {
     byId("create").disabled = true;

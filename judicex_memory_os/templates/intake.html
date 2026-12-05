@@ -46,8 +46,9 @@ figcaption, #form small { margin: 4px 0; overflow-wrap: anywhere; }
   <label for="matter">Matter</label>
   <select id="matter"><option value="">Choose a matter</option></select>
   <div class="row">
-    <button id="create">Create invitation</button>
+    <button id="create" disabled>Create invitation</button>
     <a href="/matters">Manage matters</a>
+    <a id="matter-documents" target="_blank" rel="noopener" hidden>Open matter documents</a>
   </div>
   <div id="invitation" hidden>
     <label for="invite">Private client link</label>

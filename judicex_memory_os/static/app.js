@@ -559,7 +559,9 @@ async function loadState() {
   await loadChatSessions();
   renderMatterList();
   if (!state.activeMatterId && state.matters.length) {
-    await selectMatter(state.matters[0].id);
+    const requestedMatter = new URLSearchParams(location.search).get("matter");
+    const initialMatter = state.matters.find((matter) => matter.id === requestedMatter) || state.matters[0];
+    await selectMatter(initialMatter.id);
   } else {
     renderActiveMatter();
     renderDedicatedView();
@@ -627,6 +629,8 @@ async function selectMatter(matterId) {
 
 function renderActiveMatter() {
   const matter = activeMatter();
+  const intakeLink = document.getElementById("videoIntakeLink");
+  if (intakeLink) intakeLink.href = matter ? `/intake?matter=${encodeURIComponent(matter.id)}` : "/intake";
   if (!matter) {
     els.activeMatterTitle.textContent = "No matter selected";
     els.activeMatterMeta.textContent = "Workspace legale verificabile";

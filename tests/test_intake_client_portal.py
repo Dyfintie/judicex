@@ -56,6 +56,7 @@ class IntakeClientPortalTests(unittest.TestCase):
             self.assertEqual(guest_state.status_code, 200)
             self.assertEqual(guest_state.json["files"], [])
             self.assertNotIn("turns", guest_state.json)
+            self.assertNotIn("uploads", guest_state.json)
 
     def test_client_consent_enforced_for_share_and_transcribe(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
@@ -131,6 +132,9 @@ class IntakeClientPortalTests(unittest.TestCase):
             docs = matter_docs.json["documents"]
             self.assertEqual(len(docs), 1)
             invoice_doc = docs[0]
+            self.assertEqual(room_state.json["uploads"], [
+                {"filename": "dti_invoice.txt", "document_id": invoice_doc["id"]},
+            ])
             self.assertEqual(invoice_doc["title"], "dti_invoice")
             self.assertEqual(invoice_doc["metadata"]["uploaded_filename"], "dti_invoice.txt")
             self.assertEqual(invoice_doc["metadata"]["intake_room"], room_id)

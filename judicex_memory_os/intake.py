@@ -65,7 +65,7 @@ def register_intake(app, store):
             invite = token_urlsafe(24)
             rooms[room_id] = {
                 "matter_id": matter_id, "invite": invite, "expires": now + 7200,
-                "turns": [], "files": [], "offer": None, "answer": None,
+                "turns": [], "uploads": [], "offer": None, "answer": None,
                 "ended": False, "saved": None,
             }
         return jsonify(id=room_id, invite=invite)
@@ -77,9 +77,13 @@ def register_intake(app, store):
         with lock:
             room = room_for(room_id, role)
             if request.method == "GET":
-                data = {key: room[key] for key in ("files", "offer", "answer", "ended")}
+                data = {key: room[key] for key in ("offer", "answer", "ended")}
+                data["files"] = [upload["filename"] for upload in room["uploads"]]
                 if role == "lawyer":
-                    data.update(turns=room["turns"], form=suggestions(room["turns"]), saved=room["saved"])
+                    data.update(
+                        turns=room["turns"], form=suggestions(room["turns"]),
+                        saved=room["saved"], uploads=room["uploads"],
+                    )
                 return jsonify(data)
 
             payload = request.get_json(silent=True)
@@ -107,7 +111,7 @@ def register_intake(app, store):
                 filename = Path((upload.filename or "").replace("\\", "/")).name if upload else ""
                 if Path(filename).suffix.lower() not in {".pdf", ".docx", ".txt", ".png", ".jpg", ".jpeg"}:
                     abort(400, "Choose a PDF, DOCX, TXT, PNG or JPEG file.")
-                if len(room["files"]) >= 10:
+                if len(room["uploads"]) >= 10:
                     abort(409, "This room already has ten uploads.")
                 data = upload.stream.read(8 * 1024 * 1024 + 1)
                 if not data or len(data) > 8 * 1024 * 1024:
@@ -119,9 +123,10 @@ def register_intake(app, store):
                         room["matter_id"], path, title=path.stem,
                         metadata={"uploaded_filename": filename, "intake_room": room_id},
                     )
-                if not result.get("document"):
+                document = result.get("document")
+                if not document:
                     abort(409, "The matter could not accept the upload.")
-                room["files"].append(filename)
+                room["uploads"].append({"filename": filename, "document_id": document["id"]})
             elif action == "turn" and role == "client":
                 if payload.get("consent") is not True:
                     abort(400, "Check the consent box before sharing your statement.")
@@ -151,7 +156,7 @@ def register_intake(app, store):
                 lines = ["Unpaid invoice intake — lawyer-reviewed draft", ""]
                 lines.extend(f"{label}: {fields[key].strip() or 'Pending'}" for key, (label, _, _) in FIELDS.items())
                 lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files"])
-                lines.extend(room["files"] or ["No files uploaded."])
+                lines.extend([upload["filename"] for upload in room["uploads"]] or ["No files uploaded."])
                 lines.extend(["", "Client statements"])
                 statements = [f"{number}. {turn['text']}" for number, turn in enumerate(room["turns"], 1)]
                 lines.extend(statements or ["No statements shared."])
