@@ -223,10 +223,16 @@ def register_intake(app, store):
             abort(400, "Record a shorter turn.")
         try:
             model = speech_model()
-        except (ImportError, OSError, ValueError, RuntimeError):
+        except Exception as error:
+            # Any load failure (missing extra, missing cached weights, backend
+            # error) must leave the typed fallback available to the client.
+            app.logger.warning("Local speech model unavailable: %s", error)
             abort(503, "Local speech model is unavailable. Paste or type the client's words.")
         try:
             segments, _ = model.transcribe(io.BytesIO(data), language="en", vad_filter=True)
-            return jsonify(text=" ".join(segment.text.strip() for segment in segments).strip())
-        except (OSError, ValueError, RuntimeError):
+            text = " ".join(segment.text.strip() for segment in segments).strip()
+        except Exception as error:
+            # Decoders raise backend-specific errors; keep the same recovery path.
+            app.logger.warning("Intake audio could not be transcribed: %s", error)
             abort(400, "The audio could not be transcribed. Paste or type the client's words.")
+        return jsonify(text=text)
