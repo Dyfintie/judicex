@@ -916,7 +916,10 @@ async function poll() {
     if (ended || version !== pollVersion) return;
     if (error.status === 404) {
       stopCall();
-      if (lawyer) byId("save").disabled = true;
+      if (lawyer) {
+        byId("save").disabled = true;
+        if (fragment.has("room") && await restoreSavedDraft?.(`intake-${room}`, { archived: true })) return;
+      }
     }
     status(error.message);
   } finally {
@@ -1160,11 +1163,19 @@ if (lawyer) {
     updateMatterLink();
   };
 
-  restoreSavedDraft = async (id) => {
+  restoreSavedDraft = async (id, { archived = false } = {}) => {
     try {
       const { document: draft } = await requestJson(`/api/matter-documents/${encodeURIComponent(id)}`);
       const meta = draft.metadata || {};
-      if (meta.intake_room !== room || !meta.reviewed_fields) return;
+      if (draft.kind !== "draft" || meta.intake_room !== room) return false;
+      if (archived) {
+        syncRoomMatter(mattersById.get(draft.matter_id));
+        byId("saved").href = `/api/matter-documents/${encodeURIComponent(id)}/download`;
+        byId("saved").hidden = false;
+        status("This consultation has ended. Download the saved draft or open its matter documents.");
+        return true;
+      }
+      if (!meta.reviewed_fields) return false;
       for (const [key, entry] of formInputs) {
         const value = meta.reviewed_fields[key];
         if (typeof value === "string" && !entry.input.dataset.edited) {
@@ -1175,8 +1186,10 @@ if (lawyer) {
       if (!byId("notes").value && typeof meta.lawyer_notes === "string") byId("notes").value = meta.lawyer_notes;
       updateReviewStates();
       status("Reviewed draft loaded from the matter.");
+      return true;
     } catch {
-      status("Draft values could not be loaded. Use Download reviewed draft to view the saved copy.");
+      if (!archived) status("Draft values could not be loaded. Use Download reviewed draft to view the saved copy.");
+      return false;
     }
   };
 

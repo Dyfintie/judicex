@@ -57,7 +57,7 @@ def supply_microphone_audio(client, sample):
     }""", base64.b64encode(sample.read_bytes()).decode())
 
 
-def rehearse(base_url, *, sample=None, headed=False):
+def rehearse(base_url, *, restart_app, sample=None, headed=False):
     rtc_config = json.loads(os.getenv("JUDICEX_INTAKE_RTC_CONFIG", "{}"))
     with sync_playwright() as playwright:
         browser = playwright.firefox.launch(
@@ -231,6 +231,15 @@ def rehearse(base_url, *, sample=None, headed=False):
         matter_page = opened.value
         expect(matter_page.locator("#activeMatterMeta")).to_have_text(f"{MATTER} · Asha Rao", timeout=20000)
         expect(matter_page.locator("#pageContent")).to_contain_text("Reviewed client intake")
+
+        restart_app()
+        lawyer.reload(wait_until="domcontentloaded")
+        expect(lawyer.locator("#status")).to_contain_text("Download the saved draft")
+        expect(lawyer.locator("#save")).to_be_disabled()
+        expect(lawyer.locator("#matter-documents")).to_have_attribute("href", documents_url)
+        with lawyer.expect_download() as archived_draft:
+            lawyer.locator("#saved").click()
+        assert archived_draft.value.path().read_text() == text
         assert not errors, errors
         browser.close()
 
@@ -249,14 +258,21 @@ def main():
         server = make_server("127.0.0.1", 0, app, threaded=True)
         runner = Thread(target=server.serve_forever, daemon=True)
         runner.start()
+
+        def restart_app():
+            restarted = create_app(db_path=Path(work) / "intake.db")
+            restarted.secret_key = app.secret_key
+            server.app = restarted
+
         try:
-            rehearse(f"http://127.0.0.1:{server.server_port}", sample=args.speech_sample, headed=args.headed)
+            rehearse(f"http://127.0.0.1:{server.server_port}", restart_app=restart_app,
+                     sample=args.speech_sample, headed=args.headed)
         finally:
             server.shutdown()
             runner.join()
             server.server_close()
     speech = "local speech and typed fallback" if args.speech_sample else "typed statements"
-    print(f"Passed Firefox rehearsal with {speech}: invite, upload isolation, WebRTC reconnect, review, and saved draft.")
+    print(f"Passed Firefox rehearsal with {speech}: invite, upload isolation, WebRTC reconnect, review, and draft recovery.")
 
 
 if __name__ == "__main__":

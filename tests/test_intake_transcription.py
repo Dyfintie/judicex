@@ -80,6 +80,7 @@ class IntakeTranscriptionTests(unittest.TestCase):
     @patch("judicex_memory_os.intake.speech_model")
     def test_transcribe_rejects_oversized_audio(self, model):
         response = self.post_audio(data=b"x" * (3 * 1024 * 1024 + 1))
+        self.addCleanup(response.request.input_stream.close)
         self.assertEqual(response.status_code, 400)
         model.assert_not_called()
 
