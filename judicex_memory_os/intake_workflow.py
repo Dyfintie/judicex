@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import TypedDict
 
-from .intake_extraction import suggestions
+from .intake_extraction import INTAKE_PROFILES, suggestions
 
 
 class IntakeState(TypedDict, total=False):
+    profile: str
     turns: list[dict]
     ended: bool
     saved: str | None
@@ -20,7 +21,7 @@ class IntakeState(TypedDict, total=False):
 
 
 def extract_fields(state: IntakeState) -> IntakeState:
-    return {"form": suggestions(state["turns"], state.get("agent_candidates", []))}
+    return {"form": suggestions(state["turns"], state.get("agent_candidates", []), INTAKE_PROFILES[state.get("profile", "invoice")][1])}
 
 
 def select_next_step(state: IntakeState) -> IntakeState:

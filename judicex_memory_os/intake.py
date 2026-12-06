@@ -22,7 +22,7 @@ from zipfile import BadZipFile
 from flask import Response, abort, jsonify, render_template, request
 
 from .intake_agent import make_intake_agent
-from .intake_extraction import FIELDS
+from .intake_extraction import INTAKE_PROFILES
 from .intake_workflow import build_langgraph_runner, run_intake
 
 
@@ -40,11 +40,11 @@ def speech_model():
         return WhisperModel("base.en", **options)
 
 
-def _build_source_references(form, reviewed_fields, unresolved_fields):
+def _build_source_references(form, reviewed_fields, unresolved_fields, field_spec):
     """Build per-field source reference summaries and structured metadata for saved drafts."""
     lines = []
     references = {}
-    for key, (label, _, _) in FIELDS.items():
+    for key, (label, _, _) in field_spec.items():
         final_value = reviewed_fields[key]
         extracted = form[key]
         candidates = extracted.get("candidates", [])
@@ -116,7 +116,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         return room
 
     def review_state(room):
-        return {key: room[key] for key in ("turns", "ended", "saved", "agent_candidates", "agent_questions")}
+        return {key: room[key] for key in ("turns", "ended", "saved", "agent_candidates", "agent_questions", "profile")}
 
     def run_agent(room):
         while True:
@@ -139,7 +139,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     if number > revision - 24
                 ]
             try:
-                candidates, questions = agent.review(window, advance(snapshot)["follow_ups"])
+                candidates, questions = agent.review(window, advance(snapshot)["follow_ups"], snapshot["profile"])
             except Exception as error:
                 app.logger.warning("Intake model pass failed (%s)", type(error).__name__)
                 with lock:
@@ -181,6 +181,9 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         payload = request.get_json(silent=True)
         if not isinstance(payload, dict):
             abort(400, "Choose an existing matter.")
+        profile = payload.get("profile", "invoice")
+        if not isinstance(profile, str) or profile not in INTAKE_PROFILES:
+            abort(400, "Choose an intake type.")
         raw_matter_id = payload.get("matter_id")
         matter_id = raw_matter_id.strip() if isinstance(raw_matter_id, str) else ""
         if not matter_id:
@@ -199,7 +202,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             room_id = token_urlsafe(18)
             invite = token_urlsafe(24)
             rooms[room_id] = {
-                "matter_id": matter_id, "matter": matter_info, "invite": invite, "expires": now + 7200,
+                "matter_id": matter_id, "matter": matter_info, "profile": profile, "invite": invite, "expires": now + 7200,
                 "turns": [], "uploads": [], "upload_fingerprints": set(), "offer": None, "answer": None,
                 "call_attempt": 1, "ended": False, "saved": None,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
@@ -217,7 +220,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         with lock:
             room = room_for(room_id, role)
             if request.method == "GET":
-                data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended")}
+                data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended", "profile")}
                 data["files"] = [upload["filename"] for upload in room["uploads"]]
                 data["rtc_config"] = rtc_config or {}
                 data["captions"] = [turn for turn in room["turns"] if turn.get("caption")]
@@ -234,6 +237,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     data.update(
                         advance(review_state(room)), uploads=uploads,
                         agent_status=room["agent_status"], matter=room["matter"],
+                        field_order=list(INTAKE_PROFILES[room["profile"]][1]),
                     )
                 return jsonify(data)
 
@@ -347,10 +351,11 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 requested_matter = payload.get("matter_id")
                 if requested_matter is not None and str(requested_matter).strip() != room["matter_id"]:
                     abort(400, "Selected matter does not match this consultation room.")
+                title, field_spec = INTAKE_PROFILES[room["profile"]]
                 fields = payload.get("fields")
                 if not isinstance(fields, dict):
                     abort(400, "Send the reviewed intake fields.")
-                if any(not isinstance(fields.get(key), str) or len(fields[key]) > 250 for key in FIELDS):
+                if any(not isinstance(fields.get(key), str) or len(fields[key]) > 250 for key in field_spec):
                     abort(400, "Review the values before saving.")
                 raw_notes = payload.get("notes", "")
                 if raw_notes is not None and not isinstance(raw_notes, str):
@@ -358,14 +363,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 notes = (raw_notes or "").strip()
                 if len(notes) > 2000:
                     abort(400, "Limit notes to 2,000 characters.")
-                if not any(value.strip() for key, value in fields.items() if key in FIELDS) and not notes:
+                if not any(value.strip() for key, value in fields.items() if key in field_spec) and not notes:
                     abort(400, "Add a reviewed value or note.")
-                reviewed_fields = {key: fields[key].strip() or "Pending" for key in FIELDS}
-                unresolved_fields = [key for key in FIELDS if not fields[key].strip()]
+                reviewed_fields = {key: fields[key].strip() or "Pending" for key in field_spec}
+                unresolved_fields = [key for key in field_spec if not fields[key].strip()]
                 review_form = advance(review_state(room))["form"]
-                source_lines, source_references = _build_source_references(review_form, reviewed_fields, unresolved_fields)
-                lines = ["Unpaid invoice intake — lawyer-reviewed draft", ""]
-                lines.extend(f"{label}: {reviewed_fields[key]}" for key, (label, _, _) in FIELDS.items())
+                source_lines, source_references = _build_source_references(review_form, reviewed_fields, unresolved_fields, field_spec)
+                lines = [f"{title} intake — lawyer-reviewed draft", ""]
+                lines.extend(f"{label}: {reviewed_fields[key]}" for key, (label, _, _) in field_spec.items())
                 lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files"])
                 lines.extend([upload["filename"] for upload in room["uploads"]] or ["No files uploaded."])
                 live_transcript = any(turn.get("caption") for turn in room["turns"])

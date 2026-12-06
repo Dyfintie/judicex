@@ -100,6 +100,21 @@ FIELDS = {
     ), "What was the payment due date?"),
 }
 
+LAND_FIELDS = {
+    "client": FIELDS["client"],
+    "village": ("Village", (re.compile(r"\bvillage\s+(?:is|of|called)\s+(?P<value>[\w'’ -]{2,80}?)(?=\s+in\b|[.,!?]|$)", re.I),), "Which village is your field in?"),
+    "parcel": ("Gat or survey number", (re.compile(r"\b(?:gat|gut|survey)(?:\s+(?:number|no\.?))?\s+(?:is\s+)?(?P<value>\d{1,8}(?:/[\w-]{1,12})?)\b", re.I),), "Do you know the Gat or survey number from your papers?"),
+    "issue": ("What changed", (re.compile(r"\b(?P<value>(?:my|the)\s+neighbou?r\s+(?:has\s+)?moved\s+(?:the|a)\s+fence[^.!?]{0,100})", re.I),), "What changed at the edge of your field?"),
+    "observed_date": ("First noticed on", (re.compile(rf"\b(?:first\s+)?noticed(?:\s+it)?\s+on\s+{ANY_DATE}", re.I),), "When did you first see that the boundary had changed?"),
+    "goal": ("What the farmer wants", (re.compile(r"\bI\s+(?:just\s+)?want\s+(?P<value>[^.!?]{3,110})", re.I),), "What would you like to happen next?"),
+}
+
+INTAKE_PROFILES = {
+    "invoice": ("Unpaid invoice", FIELDS),
+    "land": ("Farm boundary dispute", LAND_FIELDS),
+}
+
+
 # Text between "sent" and a date that means the date belongs to something else.
 INVOICE_REFERENCE = re.compile(r"\b(?:invoice|it)\b", re.IGNORECASE)
 SENT_GAP_STOP = re.compile(
@@ -158,14 +173,14 @@ def clause_before(text, start, words=4):
     return " ".join(clause.split()[-words:])
 
 
-def extract(key, text):
+def extract(key, text, fields=FIELDS):
     """Yield ('candidate', value, identity, span) or ('hint', message, span) for one statement."""
-    for pattern in FIELDS[key][1]:
+    for pattern in fields[key][1]:
         for match in pattern.finditer(text):
             span = match.span()
-            if key in ("client", "other_party"):
+            if key in {"client", "other_party", "village", "parcel", "issue", "goal"}:
                 value = match["value"].strip(" ,-'’")
-                if key == "client" and value.split()[0] in NOT_NAMES:
+                if key == "client" and value and value.split()[0] in NOT_NAMES:
                     continue
                 if value:
                     yield "candidate", value, " ".join(value.casefold().split()), span
@@ -195,17 +210,17 @@ def extract(key, text):
                 yield "candidate", value, identity, span
 
 
-def suggestions(turns, agent_candidates=()):
+def suggestions(turns, agent_candidates=(), fields=FIELDS):
     """Build the lawyer's review form from the shared client statements."""
     form = {}
-    for key, (label, _, question) in FIELDS.items():
+    for key, (label, _, question) in fields.items():
         candidates, hints = {}, []
         for number, turn in enumerate(turns, 1):
             if turn.get("speaker") == "lawyer":
                 continue
             text = turn["text"]
             seen_spans = []
-            for kind, *rest in extract(key, text):
+            for kind, *rest in extract(key, text, fields):
                 span = rest[-1]
                 # Two patterns can hit the same words; keep the first reading.
                 if any(span[0] < end and start < span[1] for start, end in seen_spans):
@@ -227,7 +242,7 @@ def suggestions(turns, agent_candidates=()):
             if key == "amount":
                 match = re.fullmatch(AMOUNT, value, re.IGNORECASE)
                 identity = parse_amount(match) if match else None
-            elif key in {"sent_date", "due_date"}:
+            elif key in {"sent_date", "due_date", "observed_date"}:
                 identity = parse_date(value)
             else:
                 identity = " ".join(value.casefold().split())

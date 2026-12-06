@@ -257,7 +257,7 @@ function updateForm(state) {
       local: "Local form suggestions are active.",
     }[state.agent_status];
   }
-  const fieldOrder = ["client", "other_party", "amount", "sent_date", "due_date"];
+  const fieldOrder = state.field_order ?? ["client", "other_party", "amount", "sent_date", "due_date"];
   const entries = Object.entries(state.form).sort(([first], [second]) => fieldOrder.indexOf(first) - fieldOrder.indexOf(second));
   for (const [key, field] of entries) {
     if (!formInputs.has(key)) {
@@ -864,6 +864,16 @@ async function poll() {
   try {
     const state = await roomRequest();
     if (ended || version !== pollVersion) return;
+    const profile = byId("intake-profile");
+    if (profile && state.profile) {
+      profile.value = state.profile;
+      profile.disabled = true;
+    }
+    if (byId("intake-topic") && state.profile) {
+      byId("intake-topic").textContent = state.profile === "land"
+        ? "Farm boundary dispute · Use fictional details"
+        : "Unpaid invoice demo · Use fictional details";
+    }
     rtcConfig = state.rtc_config || {};
     list("files", lawyer ? state.uploads : state.files);
     if (byId("no-files")) byId("no-files").hidden = state.files.length > 0;
@@ -1048,6 +1058,8 @@ window.addEventListener("pagehide", () => {
 if (lawyer) {
   const mattersById = new Map();
   const matterSelect = byId("matter");
+  const intakeProfile = byId("intake-profile");
+  if (intakeProfile && new URLSearchParams(location.search).get("profile") === "land") intakeProfile.value = "land";
   const toggleMatterForm = byId("new-matter-toggle");
   const matterForm = byId("new-matter-form");
   let creatingMatter = false;
@@ -1260,7 +1272,7 @@ if (lawyer) {
     try {
       const result = await requestJson("/api/intake/rooms", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ matter_id: matterId }),
+        body: JSON.stringify({ matter_id: matterId, profile: intakeProfile?.value || "invoice" }),
       });
       room = result.id;
       const client = new URL("/intake/client", location.origin);

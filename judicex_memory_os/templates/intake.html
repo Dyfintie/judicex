@@ -17,10 +17,14 @@
   <div class="workspace-heading">
     <div>
       <h1>{{ 'Lawyer intake' if role == 'lawyer' else 'Client consultation' }}</h1>
-      <p>Unpaid invoice demo · Use fictional details</p>
+      <p id="intake-topic">Use fictional details for this demo.</p>
     </div>
     {% if role == "lawyer" %}
     <div class="meeting-setup">
+      <select id="intake-profile" aria-label="Intake type">
+        <option value="invoice">Unpaid invoice</option>
+        <option value="land">Farm boundary dispute</option>
+      </select>
       <div class="setup-row setup-actions">
         <select id="matter" aria-label="Matter"><option value="">Choose a matter</option></select>
         <button id="new-matter-toggle" class="secondary" type="button" aria-controls="new-matter-form" aria-expanded="false">New matter</button>
@@ -108,7 +112,7 @@
             <ol id="next-questions" class="questions"><li class="panel-empty">Suggested questions appear here as the intake starts.</li></ol>
           </section>
           <section class="panel-section">
-            <div class="section-heading" id="review-summary"><h3>Intake form</h3><span id="form-progress" class="counter">0 of 5 checked</span></div>
+            <div class="section-heading" id="review-summary"><h3>Intake form</h3><span id="form-progress" class="counter"></span></div>
             <div id="form" class="draft-form"></div>
             <details class="notes">
               <summary>Lawyer notes</summary>

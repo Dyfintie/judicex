@@ -9,6 +9,45 @@ from judicex_memory_os.web_app import create_app
 
 
 class IntakeLawyerWorkspaceE2ETests(unittest.TestCase):
+    def test_farm_boundary_profile_conflict_and_reviewed_draft(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+            "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",
+            "JUDICEX_INTAKE_WORKFLOW": "",
+        }):
+            app = create_app(db_path=Path(folder) / "farm.db")
+            lawyer, client = app.test_client(), app.test_client()
+            lawyer.post("/api/auth/login", json={"password": "demo-only"})
+            matter = lawyer.post("/api/matters", json={"title": "Fictional farm dispute"}).json["matter"]
+            request = {"matter_id": matter["id"]}
+            self.assertEqual(lawyer.post("/api/intake/rooms", json={**request, "profile": "unknown"}).status_code, 400)
+            invoice = lawyer.post("/api/intake/rooms", json=request).json
+            self.assertIn("amount", lawyer.get(f"/api/intake/rooms/{invoice['id']}").json["form"])
+            room = lawyer.post("/api/intake/rooms", json={**request, "profile": "land"}).json
+            review = f"/api/intake/rooms/{room['id']}"
+            guest = f"/api/intake/client/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            for line in (
+                "My name is Ramesh Patil. The village is Lotus.", "My neighbour moved the fence into my field.",
+                "I think it is Gat number 24.", "The paper says Gat number 42.",
+                "I first noticed it on 18 November 2026.", "I want someone to measure the field.",
+            ):
+                response = client.post(guest, headers=headers, json={
+                    "action": "turn", "text": line, "id": str(uuid4()), "consent": True,
+                })
+                self.assertEqual(response.status_code, 200)
+            state = lawyer.get(review).json
+            self.assertEqual(state["follow_up"]["field"], "parcel")
+            self.assertEqual([c["value"] for c in state["form"]["parcel"]["candidates"]], ["24", "42"])
+            fields = {key: field["value"] for key, field in state["form"].items()}
+            self.assertEqual(fields["village"], "Lotus")
+            fields["parcel"] = "42"
+            lawyer.post(review, json={"action": "end"})
+            saved = lawyer.post(review, json={"action": "save", "fields": fields}).json["saved"]
+            content = lawyer.get(f"/api/matter-documents/{saved}").json["document"]["content"]
+            self.assertIn("Farm boundary dispute intake", content)
+            self.assertIn("Gat or survey number: 42", content)
+            self.assertIn("Conflict resolved by lawyer", content)
+
     def test_end_to_end_asha_rao_lawyer_workspace_scenario(self):
         invoice_text = (
             "FICTIONAL DEMO INVOICE\n"
