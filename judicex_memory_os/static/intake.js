@@ -1611,7 +1611,8 @@ if (lawyer) {
   status("You can upload files while you wait for the lawyer.");
   poll();
 } else {
-  byId("upload").querySelector("button").disabled = true;
+  byId("upload-submit").disabled = true;
+  byId("file").disabled = true;
   byId("consent").disabled = true;
   status("Open the consultation link sent by your lawyer.");
 }

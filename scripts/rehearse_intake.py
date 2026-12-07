@@ -97,6 +97,11 @@ def rehearse(base_url, *, restart_app, sample=None, headed=False):
         assert guest.request.get(f"{base_url}/api/intake/client/{room_id}").status == 404
         assert guest.request.get(f"{base_url}/api/intake/rooms/{room_id}").status == 401
 
+        client.goto(base_url + "/intake/client")
+        expect(client.locator("#status")).to_contain_text("Open the consultation link")
+        expect(client.locator("#file")).to_be_disabled()
+        expect(client.get_by_role("button", name="Share file with lawyer")).to_be_disabled()
+
         client.goto(invite)
         client.locator(".manual-statement summary").click()
         supply_microphone_audio(client, sample)
