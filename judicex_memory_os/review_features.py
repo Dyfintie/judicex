@@ -175,3 +175,15 @@ def register_features(bp, store_factory):
             confirmed={r['id'].removeprefix('deadline:') for r in store.conn.execute("SELECT id FROM matter_events WHERE matter_id=? AND id LIKE 'deadline:%'",(matter_id,))}
             candidates=[dict(r) for r in store.conn.execute("SELECT id,date_value,text,source_quote,document_id FROM matter_facts WHERE matter_id=? AND (date_value<>'' OR fact_type='deadline')",(matter_id,))]
             return jsonify(items=[dict(r,confirmed=r['id'] in confirmed) for r in candidates])
+
+    @bp.route('/api/matter-review/<matter_id>/followups',methods=['GET','POST'])
+    def followups(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            missing=[r for r in records(store,matter_id,'evidence') if r['relation']=='missing']
+            suggestion='Please provide the following information or documents:\n'+ '\n'.join('- '+r['claim'] for r in missing)
+            if request.method=='POST':
+                data=payload(); content=field(data,'content'); reviewer=field(data,'reviewer',200)
+                if data.get('approved') is not True: raise BadRequest('Review approval is required before saving the client message.')
+                save(store,matter_id,'followup',dict(content=content,reviewer=reviewer,approved_at=now(),missing_ids=[r['id'] for r in missing]))
+            return jsonify(suggestion=suggestion if missing else '',items=records(store,matter_id,'followup'))
