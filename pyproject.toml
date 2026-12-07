@@ -52,4 +52,7 @@ judicex_memory_os = [
     "templates/atti/*.json",
     "static/*.js",
     "static/*.css",
+    "static/vendor/daisyui/*.css",
+    "static/vendor/daisyui/LICENSE",
+    "static/vendor/daisyui/README.md",
 ]

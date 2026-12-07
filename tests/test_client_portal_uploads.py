@@ -100,7 +100,9 @@ class ClientPortalUploadTests(ClientPortalCase):
 
     def test_oversize_file_is_rejected(self):
         content = b"x" * (8 * 1024 * 1024 + 1)
-        self.assertEqual(self.upload(content=content).status_code, 400)
+        response = self.upload(content=content)
+        self.addCleanup(response.request.input_stream.close)
+        self.assertEqual(response.status_code, 400)
         self.assertEqual(self.documents(), [])
         self.assertEqual(self.lawyer_state()["files"], [])
 

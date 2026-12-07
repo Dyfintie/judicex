@@ -111,6 +111,7 @@ class ClientPortalConsentTests(ClientPortalCase):
                         self.guest_url() + "/transcribe", headers=self.headers,
                         data={"consent": "yes", "audio": (io.BytesIO(content), "turn.webm")},
                     )
+                    self.addCleanup(response.request.input_stream.close)
                     self.assertEqual(response.status_code, 400)
             model.assert_not_called()
 
