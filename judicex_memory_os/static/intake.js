@@ -470,9 +470,16 @@ async function askCopilot(question) {
         link.href = `/api/matter-documents/${encodeURIComponent(source.document_id)}/download`;
       } else {
         link.href = `#transcript-turn-${source.turn}`;
-        link.addEventListener("click", () => {
-          const transcript = byId("transcript");
-          transcript.closest("details").open = true;
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          const target = byId(`transcript-turn-${source.turn}`);
+          if (!target) return;
+          const toggle = byId("transcript-toggle");
+          if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
+          target.closest("details").open = true;
+          target.tabIndex = -1;
+          target.focus();
+          target.scrollIntoView({ block: "nearest" });
         });
       }
       citations.append(link);
