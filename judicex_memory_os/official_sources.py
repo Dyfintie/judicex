@@ -38,10 +38,10 @@ OFFICIAL_BUNDLES: dict[str, Bundle] = {
     "lavoro_core": Bundle(
         name="lavoro_core",
         description=(
-            "Nucleo ufficiale per licenziamento individuale: Statuto Lavoratori artt. 7, 18, 19, 28; "
-            "c.c. artt. 2118, 2119; L. 604/1966 artt. 1, 2, 3, 5, 8 (licenziamenti individuali); "
-            "Riforma Fornero L. 92/2012 art. 1; Jobs Act dlgs 23/2015 artt. 1, 2, 3, 9; "
-            "Cost. artt. 4, 24, 35, 36."
+            "Sources on individual dismissals: Workers’ Statute, arts. 7, 18, 19, 28; "
+            "Civil Code, arts. 2118, 2119; Law 604/1966 on individual dismissals, arts. 1, 2, 3, 5, 8; "
+            "Fornero reform (Law 92/2012), art. 1; Jobs Act (Legislative Decree 23/2015), arts. 1, 2, 3, 9; "
+            "Constitution, arts. 4, 24, 35, 36."
         ),
         items=(
             # Statuto Lavoratori (L. 300/1970)
@@ -224,8 +224,8 @@ OFFICIAL_BUNDLES: dict[str, Bundle] = {
     "civile_recupero_crediti": Bundle(
         name="civile_recupero_crediti",
         description=(
-            "Nucleo ufficiale minimo per il procedimento monitorio (decreto ingiuntivo): "
-            "c.p.c. artt. 633, 634, 641, 642, 645, 647, 648 e c.c. artt. 1218, 1219, 2697."
+            "Core sources on the Italian payment order procedure: "
+            "Code of Civil Procedure, arts. 633, 634, 641, 642, 645, 647, 648; Civil Code, arts. 1218, 1219, 2697."
         ),
         items=(
             BundleItem(
@@ -417,9 +417,9 @@ OFFICIAL_BUNDLES: dict[str, Bundle] = {
     "locazioni_sfratto": Bundle(
         name="locazioni_sfratto",
         description=(
-            "Nucleo ufficiale per locazioni e sfratto per morosità: c.p.c. artt. 658, 660, "
-            "663, 664, 665, 666; L. 392/1978 artt. 5, 27, 55 (gravità inadempimento, "
-            "durata non abitative, sanatoria); c.c. artt. 1571, 1587, 1591."
+            "Sources on leases and eviction for rent arrears: Code of Civil Procedure, arts. 658, 660, "
+            "663, 664, 665, 666; Law 392/1978, arts. 5, 27, 55 (material breach, "
+            "duration of non-residential leases, remedying arrears); Civil Code, arts. 1571, 1587, 1591."
         ),
         items=(
             BundleItem(
@@ -523,8 +523,8 @@ OFFICIAL_BUNDLES: dict[str, Bundle] = {
     "costituzione_core": Bundle(
         name="costituzione_core",
         description=(
-            "Costituzione italiana — diritti fondamentali e garanzie processuali rilevanti per il "
-            "lavoro forense: artt. 2, 3, 24, 25, 27, 32, 36-41, 97, 101, 111, 113."
+            "Italian Constitution: fundamental rights and procedural safeguards relevant to "
+            "legal practice, arts. 2, 3, 24, 25, 27, 32, 36-41, 97, 101, 111, 113."
         ),
         items=tuple(
             BundleItem(
@@ -541,9 +541,9 @@ OFFICIAL_BUNDLES: dict[str, Bundle] = {
     "penale_base": Bundle(
         name="penale_base",
         description=(
-            "Codice penale — parte generale: principio di legalità e personalità (artt. 1, 2, 3, 4), "
-            "elemento soggettivo (42, 43), tentativo (56), concorso (110-119), imputabilità (85-90), "
-            "circostanze (61-62-bis), pena (132-133). Da estendere con parte speciale per area."
+            "Italian Criminal Code, general provisions: legality and personal responsibility (arts. 1, 2, 3, 4), "
+            "mental element (42, 43), attempt (56), participation (110-119), criminal capacity (85-90), "
+            "circumstances (61-62-bis), sentencing (132-133). Offence-specific provisions can be added by area."
         ),
         items=tuple(
             BundleItem(
@@ -560,8 +560,8 @@ OFFICIAL_BUNDLES: dict[str, Bundle] = {
     "tributario_core": Bundle(
         name="tributario_core",
         description=(
-            "Nucleo tributario: TUIR (DPR 917/86) artt. 1-3, 8-13, 49, 81; DPR 633/72 IVA artt. 1, 17, 21; "
-            "dlgs 472/97 sanzioni artt. 5, 6, 7; statuto contribuente L. 212/2000 artt. 3, 7, 10."
+            "Tax sources: income tax (TUIR, DPR 917/86), arts. 1-3, 8-13, 49, 81; VAT (DPR 633/72), arts. 1, 17, 21; "
+            "penalties (Legislative Decree 472/97), arts. 5, 6, 7; Taxpayer’s Statute (Law 212/2000), arts. 3, 7, 10."
         ),
         items=tuple(
             [
@@ -718,17 +718,17 @@ def _pick_document_payload(response: dict[str, Any]) -> dict[str, Any]:
         return lista[0]
     if lista:
         raise RuntimeError(
-            "Normattiva ha restituito risultati multipli per la URN richiesta; occorre una URN più specifica."
+            "Normattiva returned multiple results. Use a more specific URN."
         )
-    raise RuntimeError("Normattiva non ha restituito alcun atto per la URN richiesta.")
+    raise RuntimeError("Normattiva found no act for the requested URN.")
 
 
 def _response_error_message(payload: dict[str, Any]) -> str:
     if payload.get("message"):
         return str(payload["message"])
     if payload.get("code"):
-        return f"Errore API Normattiva codice {payload['code']}"
-    return "Risposta non valida da Normattiva."
+        return f"Normattiva API error code {payload['code']}"
+    return "Invalid response from Normattiva."
 
 
 def _html_to_text_and_refs(raw_html: str) -> tuple[str, list[dict[str, str]]]:
@@ -815,7 +815,7 @@ class NormattivaClient:
         article_html = atto.get("articoloHtml") or ""
         plain_text, references = _html_to_text_and_refs(article_html)
         if not plain_text:
-            raise RuntimeError("Normattiva ha restituito un articolo vuoto.")
+            raise RuntimeError("Normattiva returned an empty article.")
 
         article_label, article_heading = _extract_article_heading(plain_text)
         title_main = _compact_whitespace(str(atto.get("titolo") or "Atto Normattiva"))
@@ -871,8 +871,8 @@ class NormattivaClient:
             except Exception as exc:
                 last_error = exc
         if last_error is None:
-            raise RuntimeError("Nessuna URN candidata fornita.")
-        raise RuntimeError(f"Nessuna URN candidata ha prodotto un risultato valido: {last_error}")
+            raise RuntimeError("No candidate URNs were provided.")
+        raise RuntimeError(f"None of the candidate URNs returned a valid result: {last_error}")
 
     def _post_json(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
         request = Request(
@@ -886,9 +886,9 @@ class NormattivaClient:
                 return json.loads(response.read().decode("utf-8"))
         except HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="ignore")
-            raise RuntimeError(f"HTTP {exc.code} da Normattiva: {detail}") from exc
+            raise RuntimeError(f"HTTP {exc.code} from Normattiva: {detail}") from exc
         except URLError as exc:
-            raise RuntimeError(f"Connessione a Normattiva fallita: {exc}") from exc
+            raise RuntimeError(f"Could not connect to Normattiva: {exc}") from exc
 
 
 def _render_urn_candidates(candidates: tuple[str, ...], as_of_date: str) -> list[str]:
@@ -923,7 +923,7 @@ def sync_official_bundle(
     try:
         bundle = OFFICIAL_BUNDLES[bundle_name]
     except KeyError as exc:
-        raise ValueError(f"bundle sconosciuto: {bundle_name}") from exc
+        raise ValueError(f"Unknown source collection: {bundle_name}") from exc
 
     effective_date = as_of_date or _iso_today()
     client = NormattivaClient()
