@@ -2,6 +2,8 @@
 from datetime import date, datetime, timezone
 from uuid import uuid4
 from flask import Blueprint, jsonify, render_template, request
+from werkzeug.exceptions import BadRequest, NotFound
+import json
 
 
 def register_matter_review(app, store_factory):
@@ -12,6 +14,10 @@ def register_matter_review(app, store_factory):
             document_id TEXT REFERENCES matter_documents(id) ON DELETE SET NULL,
             created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
         store.conn.execute('CREATE INDEX IF NOT EXISTS matter_events_order ON matter_events(matter_id, event_date, id)')
+        store.conn.execute('''CREATE TABLE IF NOT EXISTS matter_review_records (
+            id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)''')
+        store.conn.execute('CREATE INDEX IF NOT EXISTS review_records_matter ON matter_review_records(matter_id,kind)')
         store.commit()
     bp = Blueprint('matter_review', __name__)
 
@@ -44,6 +50,8 @@ def register_matter_review(app, store_factory):
                 except ValueError:
                     return jsonify(error='Enter a valid date and a title of 1–200 characters; notes may contain up to 10,000 characters.'), 400
                 source = payload.get('document_id') or None
+                if source is not None and not isinstance(source, str):
+                    return jsonify(error='Invalid source.'), 400
                 if source and not store.conn.execute('SELECT id FROM matter_documents WHERE id=? AND matter_id=?', (source, matter_id)).fetchone():
                     return jsonify(error='Choose a document belonging to this matter.'), 400
                 now = datetime.now(timezone.utc).isoformat()
@@ -57,4 +65,22 @@ def register_matter_review(app, store_factory):
             documents = [dict(row) for row in store.conn.execute('SELECT id,title FROM matter_documents WHERE matter_id=? ORDER BY title', (matter_id,))]
             dates = [dict(row) for row in store.conn.execute("SELECT id,date_value,text,source_quote,document_id FROM matter_facts WHERE matter_id=? AND date_value<>'' ORDER BY date_value", (matter_id,))]
             return jsonify(events=events, documents=documents, extracted_dates=dates)
+    @bp.get('/api/matter-review/<matter_id>/sources/<document_id>')
+    def source(matter_id, document_id):
+        with store_factory() as store:
+            row = store.conn.execute('SELECT id,title,content FROM matter_documents WHERE id=? AND matter_id=?', (document_id,matter_id)).fetchone()
+            if row is None:
+                return jsonify(error='Source not found.'), 404
+            return jsonify(dict(row))
+
+    @bp.errorhandler(BadRequest)
+    def bad_request(error):
+        return jsonify(error=error.description), 400
+
+    @bp.errorhandler(NotFound)
+    def not_found(error):
+        return jsonify(error=error.description), 404
+
+    from .review_features import register_features
+    register_features(bp, store_factory)
     app.register_blueprint(bp)

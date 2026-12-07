@@ -14,7 +14,7 @@
       el('events').replaceChildren(); el('dates').replaceChildren();
       for (const event of data.events) {
         const row = document.createElement('article'); row.append(text('h3', event.event_date + ' · ' + event.title), text('p', event.notes));
-        if (event.document_id) { const link = text('a', event.source_title); link.href = '/api/matter-documents/' + encodeURIComponent(event.document_id) + '/file'; row.append(link); }
+        if (event.document_id) { const link = text('a', event.source_title); link.href = '#'; link.onclick = e => { e.preventDefault(); window.reviewSource(event.document_id); }; row.append(link); }
         const edit = text('button','Edit'); edit.onclick = () => { editing=event.id; el('date').value=event.event_date; el('title').value=event.title; el('notes').value=event.notes; el('source').value=event.document_id || ''; el('formTitle').textContent='Edit event'; el('date').focus(); }; row.append(edit);
         const remove = text('button','Delete'); remove.onclick = async () => { if (!confirm('Delete this timeline event?')) return; try { await api(endpoint()+'/'+event.id,{method:'DELETE'}); await load(); } catch(e) { el('status').textContent=e.message; } }; row.append(remove); el('events').append(row);
       }
@@ -23,7 +23,7 @@
       el('status').textContent='';
     } catch(e) { if (version===generation) el('status').textContent=e.message; }
   }
-  el('cancel').onclick=clear; el('matter').onchange=load;
+  el('cancel').onclick=clear; el('matter').onchange=()=>{load(); window.dispatchEvent(new Event('matterchange'));};
   el('eventForm').onsubmit=async event=>{ event.preventDefault(); const button=event.submitter; button.disabled=true; try { await api(endpoint()+(editing?'/'+editing:''),{method:editing?'PATCH':'POST',body:JSON.stringify({event_date:el('date').value,title:el('title').value,notes:el('notes').value,document_id:el('source').value})}); await load(); }catch(e){el('status').textContent=e.message;}finally{button.disabled=false;} };
   api('/api/state').then(data=>{ data.matters.forEach(m=>el('matter').add(new Option(m.title,m.id))); if(data.matters.length) load(); else {el('eventForm').hidden=true;el('status').textContent='Create a matter in the workspace first.';} }).catch(e=>el('status').textContent=e.message);
 })();
