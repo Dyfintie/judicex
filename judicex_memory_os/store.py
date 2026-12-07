@@ -1666,15 +1666,21 @@ class LegalMemoryStore:
         matter_id: str = "",
         status: str = "open",
         metadata: dict[str, Any] | None = None,
+        client_session_id: str = "",
     ) -> dict[str, Any]:
         now = self._now()
         clean_title = title.strip() or "Nuova chat"
         session_id = f"chat:{sha256_text(f'{clean_title}:{matter_id}:{now}')[:18]}"
+        if client_session_id:
+            if len(client_session_id) > 128:
+                raise ValueError("Chat ID is too long.")
+            session_id = "chat:" + sha256_text(client_session_id)
         self.conn.execute(
             """
             INSERT INTO chat_sessions (
                 id, title, matter_id, status, metadata_json, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING
             """,
             (
                 session_id,
@@ -1690,6 +1696,8 @@ class LegalMemoryStore:
         session = self.get_chat_session(session_id, full=True)
         if session is None:
             raise RuntimeError(f"chat session was not stored: {session_id}")
+        if session["matter_id"] != matter_id.strip():
+            raise ValueError("Chat ID was already used for a different matter.")
         return session
 
     def list_chat_sessions(
@@ -1773,6 +1781,7 @@ class LegalMemoryStore:
         content: str,
         *,
         metadata: dict[str, Any] | None = None,
+        client_message_id: str = "",
     ) -> dict[str, Any]:
         session = self.get_chat_session(session_id)
         if session is None:
@@ -1785,11 +1794,16 @@ class LegalMemoryStore:
             raise ValueError("Messaggio vuoto.")
         now = self._now()
         message_id = f"msg:{sha256_text(f'{session_id}:{clean_role}:{clean_content}:{now}')[:22]}"
-        self.conn.execute(
+        if client_message_id:
+            if len(client_message_id) > 128:
+                raise ValueError("Message ID is too long.")
+            message_id = "msg:" + sha256_text(session_id + ":" + client_message_id)
+        insert = self.conn.execute(
             """
             INSERT INTO chat_messages (
                 id, session_id, role, content, metadata_json, created_at
             ) VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO NOTHING
             """,
             (
                 message_id,
@@ -1800,18 +1814,36 @@ class LegalMemoryStore:
                 now,
             ),
         )
-        next_title = session["title"]
-        if clean_role == "user" and next_title.strip().lower() in {"", "nuova chat"}:
-            next_title = re.sub(r"\s+", " ", clean_content)[:70] or "Nuova chat"
-        self.conn.execute(
-            "UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ?",
-            (next_title, now, session_id),
-        )
+        if insert.rowcount:
+            next_title = session["title"]
+            if clean_role == "user" and next_title.strip().lower() in {"", "nuova chat"}:
+                next_title = re.sub(r"\s+", " ", clean_content)[:70] or "Nuova chat"
+            self.conn.execute(
+                "UPDATE chat_sessions SET title = ?, updated_at = ? WHERE id = ?",
+                (next_title, now, session_id),
+            )
         self.commit()
         row = self.conn.execute("SELECT * FROM chat_messages WHERE id = ?", (message_id,)).fetchone()
         if row is None:
             raise RuntimeError(f"chat message was not stored: {message_id}")
+        if row["role"] != clean_role or row["content"] != clean_content:
+            raise ValueError("Message ID was already used for different content.")
         return self._chat_message_row_to_dict(row)
+
+    def list_chat_messages_page(self, session_id: str, *, limit: int = 50, before: str = "") -> dict[str, Any]:
+        limit = max(1, min(int(limit), 100))
+        params: list[Any] = [session_id]
+        where = "session_id = ?"
+        if before:
+            cursor = self.conn.execute("SELECT rowid FROM chat_messages WHERE id = ? AND session_id = ?", (before, session_id)).fetchone()
+            if cursor is None:
+                raise ValueError("Invalid message cursor.")
+            where += " AND rowid < ?"
+            params.append(cursor[0])
+        rows = self.conn.execute(f"SELECT * FROM chat_messages WHERE {where} ORDER BY rowid DESC LIMIT ?", (*params, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        messages = [self._chat_message_row_to_dict(row) for row in reversed(rows[:limit])]
+        return {"messages": messages, "next_cursor": messages[0]["id"] if has_more else None}
 
     def list_chat_messages(self, session_id: str, *, top_k: int = 500) -> list[dict[str, Any]]:
         top_k = self._normalize_limit(top_k, max_value=500)

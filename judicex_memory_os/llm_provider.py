@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -280,6 +281,7 @@ class OpenAICompatibleClient:
         self.provider_label = provider_label
         self.api_key_required = api_key_required
         self.timeout = timeout
+        self.last_usage: dict[str, Any] = {}
         self.opener = build_opener(ProxyHandler({"http": http_proxy, "https": http_proxy})) if http_proxy else None
 
     def _open(self, request, *, timeout):
@@ -299,6 +301,14 @@ class OpenAICompatibleClient:
             "temperature": temperature,
             "stream": stream,
         }
+        # Only the official OpenAI endpoint receives OpenAI-specific fields.
+        # A routing key is a hint, never a substitute for exact-prefix matching.
+        if self.base_url == "https://api.openai.com/v1":
+            namespace = hashlib.sha256((self.api_key + ":" + model).encode()).hexdigest()[:32]
+            payload["prompt_cache_key"] = "judicex:" + namespace
+            if stream:
+                payload["stream_options"] = {"include_usage": True}
+        self.last_usage = {}
         return payload, headers
 
     def chat(self, model: str, messages: list[dict[str, str]], temperature: float = 0.0) -> str:
@@ -307,6 +317,7 @@ class OpenAICompatibleClient:
             f"{self.base_url}/chat/completions", payload, headers=headers,
             timeout=self.timeout, opener=self._open,
         )
+        self.last_usage = body.get("usage") or {}
         try:
             return str(body["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError) as exc:
@@ -318,7 +329,9 @@ class OpenAICompatibleClient:
         request = _json_post_request(f"{self.base_url}/chat/completions", payload, headers)
         with self._open(request, timeout=self.timeout) as response:
             if response.headers.get_content_type() == "application/json":
-                yield json.load(response)["choices"][0]["message"]["content"]
+                body = json.load(response)
+                self.last_usage = body.get("usage") or {}
+                yield body["choices"][0]["message"]["content"]
                 return
             data = []
             finished = False
@@ -333,6 +346,8 @@ class OpenAICompatibleClient:
                 if raw == b"[DONE]":
                     return
                 message = json.loads(raw)
+                if message.get("usage"):
+                    self.last_usage = message["usage"]
                 if message.get("error"):
                     raise RuntimeError("The model reported a streaming error.")
                 for choice in message.get("choices", []):

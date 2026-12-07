@@ -14,6 +14,7 @@ const state = {
   defaults: {},
   health: {},
   sidebarOpen: window.matchMedia("(min-width: 768px)").matches,
+  sendingChat: false,
   recentUserTurns: [],
   lastResult: null,
   lastContext: null,
@@ -297,6 +298,7 @@ function toggleDetails(open) {
 }
 
 async function api(path, options = {}) {
+  const securityVersion = chatSecurityVersion;
   const response = await fetch(path, {
     ...options,
     headers: options.body instanceof FormData
@@ -304,9 +306,14 @@ async function api(path, options = {}) {
       : {"Content-Type": "application/json", ...(options.headers || {})},
   });
   const payload = await response.json().catch(() => ({}));
+  if (securityVersion !== chatSecurityVersion && !path.startsWith("/api/auth/")) throw new Error("Workspace session changed. Reload before continuing.");
   if (!response.ok) {
-    throw new Error(payload.error || `HTTP ${response.status}`);
+    if (response.status === 401) invalidateChatCache('/api/auth/logout', false);
+    const error = new Error(payload.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
+  if (options.method && options.method !== 'GET' && /^\/api\/(chat-sessions|matters|backup|auth)/.test(path)) invalidateChatCache(path);
   return payload;
 }
 
@@ -411,12 +418,11 @@ function afterDedicatedRender(view) {
   }
 }
 
-let chatViewVersion = 0;
 let loadingChat = false;
-let sendingChat = false;
+let pendingChatTurn = null;
 
 function updateChatSendButton() {
-  els.sendButton.disabled = loadingChat || sendingChat;
+  els.sendButton.disabled = loadingChat || state.sendingChat || Boolean(pendingChatTurn);
 }
 
 function visibleChatSessions(sessions = []) {
@@ -485,22 +491,54 @@ function closeChatDeleteModal() {
   els.chatDeleteModal.classList.remove("flex");
 }
 
-async function loadChatSession(sessionId, options = {}) {
-  if (!sessionId) return;
-  const version = ++chatViewVersion;
-  loadingChat = true;
-  updateChatSendButton();
-  let payload;
-  try {
-    payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`);
-  } finally {
-    if (version === chatViewVersion) {
-      loadingChat = false;
-      updateChatSendButton();
-    }
+// Bounded, tab-local cache. SQLite remains authoritative.
+const chatCache = new Map();
+let chatLoadVersion = 0;
+let chatSecurityVersion = 0;
+const chatCacheChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('judicex.chat-invalidations') : null;
+function invalidateChatCache(path, broadcast = true) {
+  chatCache.clear();
+  ++chatLoadVersion;
+  loadingChat = false;
+  if (path.includes('/auth/') || path.includes('/backup')) {
+    ++chatSecurityVersion;
+    pendingChatTurn?.controller?.abort();
+    pendingChatTurn = null;
+    state.recentUserTurns = [];
+    state.chatSessions = [];
+    renderChatSessions();
+    state.activeChatSessionId = '';
+    els.messageList?.replaceChildren();
+    resetMessageCopies();
+    closeArtifactPreview();
+    setChatNotice("");
+    document.body.classList.remove('has-messages');
+    try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (_) {}
   }
-  if (version !== chatViewVersion) return;
-  const session = payload.session;
+  updateChatSendButton();
+  if (broadcast) chatCacheChannel?.postMessage({path});
+}
+if (chatCacheChannel) chatCacheChannel.onmessage = ({data}) => {
+  if (typeof data?.path !== 'string') return;
+  invalidateChatCache(data.path, false);
+  if (!state.sendingChat && !pendingChatTurn) {
+    loadChatSessions().then(() => state.activeChatSessionId && loadChatSession(state.activeChatSessionId, {navigate:false})).catch(() => {});
+  }
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !state.sendingChat && !pendingChatTurn) {
+    chatCache.clear();
+    loadChatSessions().then(() => state.activeChatSessionId && loadChatSession(state.activeChatSessionId, {navigate:false})).catch(() => {});
+  }
+});
+window.addEventListener('pagehide', () => chatCache.clear());
+function cacheChat(session) {
+  chatCache.delete(session.id);
+  chatCache.set(session.id, session);
+  while (chatCache.size > 10) chatCache.delete(chatCache.keys().next().value);
+}
+function renderChatSession(session, options = {}) {
+  setChatNotice("");
   state.activeChatSessionId = session.id;
   try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (error) {}
   renderChatSessions();
@@ -509,6 +547,7 @@ async function loadChatSession(sessionId, options = {}) {
   (session.messages || []).forEach((message) => {
     appendMessage(message.role, message.content, message.metadata?.label || "");
   });
+  renderOlderMessagesControl(session);
   state.recentUserTurns = (session.messages || [])
     .filter((message) => message.role === "user")
     .map((message) => message.content)
@@ -518,9 +557,81 @@ async function loadChatSession(sessionId, options = {}) {
     navigateView("chat");
   }
 }
+async function loadChatSession(sessionId, options = {}) {
+  if (!sessionId || state.sendingChat || pendingChatTurn) return;
+  const version = ++chatLoadVersion;
+  const cached = chatCache.get(sessionId);
+  if (cached) { cacheChat(cached); renderChatSession(cached, options); }
+  loadingChat = true;
+  updateChatSendButton();
+  try {
+    const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`);
+    if (version !== chatLoadVersion || state.sendingChat) return;
+    cacheChat(payload.session);
+    if (!cached || JSON.stringify(cached) !== JSON.stringify(payload.session)) renderChatSession(payload.session, options);
+  } catch (error) {
+    if (version !== chatLoadVersion) return;
+    if (error.status === 404 || error.status === 401) {
+      chatCache.delete(sessionId);
+      state.activeChatSessionId = '';
+      els.messageList.replaceChildren();
+      resetMessageCopies();
+      state.recentUserTurns = [];
+      document.body.classList.remove('has-messages');
+      try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (_) {}
+      setChatNotice('This chat is no longer available.');
+      return;
+    }
+    if (!cached) throw error;
+    setChatNotice('Could not refresh this chat. Showing the last loaded messages.');
+  } finally {
+    if (version === chatLoadVersion) {
+      loadingChat = false;
+      updateChatSendButton();
+    }
+  }
+}
+function setChatNotice(text) {
+  let node = document.getElementById('chatNotice');
+  if (!node) {
+    node = document.createElement('p'); node.id = 'chatNotice'; node.setAttribute('role', 'status');
+    node.className = 'mb-3 text-sm text-gray-600'; els.messageList.before(node);
+  }
+  node.textContent = text;
+}
+
+let olderMessagesObserver;
+function renderOlderMessagesControl(session) {
+  olderMessagesObserver?.disconnect();
+  if (!session.next_cursor) return;
+  const button = document.createElement('button'); button.type = 'button';
+  button.className = 'mb-4 scroll-mt-20 text-sm underline'; button.textContent = 'Load older messages';
+  let loading = false;
+  button.onclick = async () => {
+    if (loading || loadingChat || state.sendingChat || pendingChatTurn) return;
+    loading = true; button.disabled = true;
+    const version = chatLoadVersion;
+    const height = document.documentElement.scrollHeight;
+    const top = window.scrollY;
+    try {
+      const page = await api(`/api/chat-sessions/${encodeURIComponent(session.id)}/messages?before=${encodeURIComponent(session.next_cursor)}`);
+      if (version !== chatLoadVersion || state.activeChatSessionId !== session.id) return;
+      const updated = {...session, messages:[...page.messages, ...session.messages], next_cursor:page.next_cursor};
+      cacheChat(updated); renderChatSession(updated, {navigate:false});
+      window.scrollTo(0, top + document.documentElement.scrollHeight - height);
+    } catch (error) { button.textContent = 'Could not load older messages — retry'; }
+    finally { loading = false; button.disabled = false; }
+  };
+  els.messageList.prepend(button);
+  // Scroll-triggered loading supplements the keyboard-accessible button.
+  olderMessagesObserver = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && window.scrollY > 0) button.click();
+  });
+  olderMessagesObserver.observe(button);
+}
 
 async function deleteChatSession(sessionId) {
-  if (!sessionId) return;
+  if (!sessionId || state.sendingChat || pendingChatTurn) return;
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`, {method: "DELETE"});
   state.chatSessions = visibleChatSessions(payload.sessions);
   if (state.activeChatSessionId === sessionId) {
@@ -534,10 +645,10 @@ async function deleteChatSession(sessionId) {
   renderChatSessions();
 }
 
-async function persistChatMessage(sessionId, role, content, metadata = {}) {
+async function persistChatMessage(sessionId, role, content, metadata, clientMessageId) {
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: "POST",
-    body: JSON.stringify({role, content, metadata}),
+    body: JSON.stringify({role, content, metadata, client_message_id: clientMessageId}),
   });
   state.chatSessions = visibleChatSessions(payload.sessions);
   renderChatSessions();
@@ -2497,13 +2608,15 @@ function friendlyThinkingDetail(detail) {
     .replace("Cerco preferenze, decisioni e lezioni operative già salvate.", "Checking saved preferences and notes.");
 }
 
-async function streamAnswer(payload, placeholder) {
+async function streamAnswer(payload, placeholder, signal) {
   const response = await fetch("/api/answer/stream", {
     method: "POST",
     headers: {"Content-Type": "application/json"},
     body: JSON.stringify(payload),
+    signal,
   });
   if (!response.ok || !response.body) {
+    if (response.status === 401) invalidateChatCache('/api/auth/logout', false);
     const errorPayload = await response.json().catch(() => ({}));
     throw new Error(errorPayload.error || `HTTP ${response.status}`);
   }
@@ -3407,7 +3520,8 @@ if (els.pageBackButton) {
 
 if (els.newChatBtn) {
   els.newChatBtn.addEventListener("click", () => {
-    ++chatViewVersion;
+    if (state.sendingChat || pendingChatTurn) return;
+    ++chatLoadVersion;
     loadingChat = false;
     updateChatSendButton();
     if (state.activeChatSessionId || els.messageList.children.length) {
@@ -3933,68 +4047,93 @@ if (els.compareCurrentButton) {
   });
 }
 
-els.chatForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const question = els.questionInput.value.trim();
-  if (!question || els.sendButton.disabled) return;
-  sendingChat = true;
+async function sendChatTurn(turn) {
+  if (state.sendingChat) return;
+  state.sendingChat = true;
+  ++chatLoadVersion;
   updateChatSendButton();
-  const version = chatViewVersion;
-  const matterId = state.activeMatterId;
-  const area = els.areaInput.value.trim();
-  const recentTurns = [...state.recentUserTurns];
-  let sessionId = state.activeChatSessionId;
+  setChatNotice('Sending…');
   let placeholder;
-  let awaitingAnswer = false;
   try {
-    if (!sessionId) {
-      const payload = await api("/api/chat-sessions", {
+    if (!turn.sessionId) {
+      const {session} = await api("/api/chat-sessions", {
         method: "POST",
-        body: JSON.stringify({matter_id: matterId}),
+        body: JSON.stringify({matter_id: turn.matterId, client_session_id: turn.id}),
       });
-      sessionId = payload.session.id;
-      if (version === chatViewVersion) state.activeChatSessionId = sessionId;
+      turn.sessionId = session.id;
+      state.activeChatSessionId = session.id;
+      try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (_) {}
     }
-    await persistChatMessage(sessionId, "user", question);
-    awaitingAnswer = true;
-    if (version === chatViewVersion) {
-      try { localStorage.setItem(CHAT_SESSION_KEY, sessionId); } catch (error) {}
-      if (els.questionInput.value.trim() === question) els.questionInput.value = "";
-      resetQuestionInputHeight();
-      appendMessage("user", question);
-      state.recentUserTurns = [...recentTurns, question].slice(-6);
+    if (turn.securityVersion !== chatSecurityVersion) return;
+    if (!turn.saved) {
+      await persistChatMessage(turn.sessionId, 'user', turn.question, {}, turn.id + ':user');
+      if (turn.securityVersion !== chatSecurityVersion) return;
+      turn.saved = true;
+      state.recentUserTurns.push(turn.question);
+      state.recentUserTurns = state.recentUserTurns.slice(-6);
+    }
+    if (!turn.result) {
       placeholder = appendThinkingPlaceholder();
+      turn.controller = new AbortController();
+      turn.result = await streamAnswer({
+        question: turn.question, area: turn.area, matter_id: turn.matterId, recent_user_turns: turn.history,
+      }, placeholder, turn.controller.signal);
+      removePlaceholder(placeholder);
+      if (turn.securityVersion !== chatSecurityVersion) return;
+      renderResult(turn.result);
     }
-    const result = await streamAnswer({
-      question,
-      area,
-      matter_id: matterId,
-      recent_user_turns: recentTurns,
-    }, placeholder);
-    removePlaceholder(placeholder);
-    awaitingAnswer = false;
-    if (!loadingChat && sessionId === state.activeChatSessionId) renderResult(result);
-    await persistChatMessage(sessionId, "assistant", result.answer || result.reason || "Response complete.", {
-      status: result.status || "",
-      citations: (result.citations || []).length,
-      label: "answer",
-    });
-    await maybeCreateArtifactFromChat(question, result, sessionId, matterId);
-    if (sessionId === state.activeChatSessionId) await refreshMatterContext();
+    await persistChatMessage(turn.sessionId, 'assistant', turn.result.answer || turn.result.reason || 'Response complete.', {
+      status: turn.result.status || '', citations: (turn.result.citations || []).length, label: 'answer',
+    }, turn.id + ':assistant');
+    if (turn.securityVersion !== chatSecurityVersion) return;
+    pendingChatTurn = null;
+    setChatNotice('');
+    // Auxiliary workspace updates must never cause the answer to be sent twice.
+    try {
+      await maybeCreateArtifactFromChat(turn.question, turn.result, turn.sessionId, turn.matterId);
+      if (turn.securityVersion === chatSecurityVersion && state.activeMatterId === turn.matterId) await refreshMatterContext();
+    } catch (error) {
+      if (turn.securityVersion === chatSecurityVersion) setChatNotice('Reply saved. Workspace refresh failed: ' + error.message);
+    }
   } catch (error) {
     removePlaceholder(placeholder);
-    if (version === chatViewVersion) appendMessage("assistant", error.message, "error");
-    if (awaitingAnswer) {
-      try {
-        await persistChatMessage(sessionId, "assistant", error.message, {label: "error"});
-      } catch (saveError) {
-        if (version === chatViewVersion) appendMessage("assistant", saveError.message, "error");
+    if (turn.securityVersion !== chatSecurityVersion) return;
+    setChatNotice('Send failed: ' + error.message + ' ');
+    const notice = document.getElementById('chatNotice');
+    const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
+    retry.className = 'underline px-2'; retry.onclick = () => sendChatTurn(turn); notice.append(retry);
+    const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.textContent = 'Dismiss';
+    dismiss.className = 'underline px-2';
+    dismiss.onclick = () => {
+      pendingChatTurn = null;
+      setChatNotice('');
+      updateChatSendButton();
+      if (turn.sessionId) loadChatSession(turn.sessionId, {navigate:false}).catch(error => setChatNotice(error.message));
+      else {
+        els.messageList.replaceChildren();
+        resetMessageCopies();
+        document.body.classList.remove('has-messages');
+        els.questionInput.value = turn.question;
+        resetQuestionInputHeight();
       }
-    }
+    };
+    notice.append(dismiss);
   } finally {
-    sendingChat = false;
+    state.sendingChat = false;
     updateChatSendButton();
   }
+}
+els.chatForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (els.sendButton.disabled || state.sendingChat || pendingChatTurn) return;
+  const question = els.questionInput.value.trim();
+  if (!question) return;
+  const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  pendingChatTurn = {id, securityVersion:chatSecurityVersion, question, sessionId:state.activeChatSessionId,
+    matterId:state.activeMatterId, area:els.areaInput.value.trim(), history:[...state.recentUserTurns]};
+  els.questionInput.value = ''; resetQuestionInputHeight();
+  appendMessage('user', question);
+  await sendChatTurn(pendingChatTurn);
 });
 
 function appendThinkingPlaceholder() {

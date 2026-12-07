@@ -81,6 +81,12 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             ),
         )
 
+    @app.after_request
+    def prevent_private_api_caching(response):
+        if request.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.before_request
     def require_local_auth():
         if intake_enabled and (request.path == "/intake/client" or request.path.startswith("/api/intake/client/")):
@@ -202,23 +208,42 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_create_chat_session():
         payload = _json_payload()
         matter_id = str(payload.get("matter_id", "")).strip()
+        client_session_id = payload.get("client_session_id", "")
+        if not isinstance(client_session_id, str) or len(client_session_id) > 128:
+            return _error("Chat ID must be a string of at most 128 characters.", status=400)
         with store() as memory:
             if matter_id and memory.get_matter(matter_id) is None:
                 return _error(f"Matter not found: {matter_id}", status=404)
-            session = memory.create_chat_session(
-                title=str(payload.get("title", "")).strip(),
-                matter_id=matter_id,
-                metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
-            )
+            try:
+                session = memory.create_chat_session(
+                    client_session_id=client_session_id,
+                    title=str(payload.get("title", "")).strip(),
+                    matter_id=matter_id,
+                    metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
+                )
+            except ValueError as exc:
+                return _error(str(exc), status=409)
             return jsonify({"session": session, "sessions": memory.list_chat_sessions(top_k=100)})
 
     @app.get("/api/chat-sessions/<path:session_id>")
     def api_get_chat_session(session_id: str):
         with store() as memory:
-            session = memory.get_chat_session(session_id, full=True)
+            session = memory.get_chat_session(session_id)
             if session is None:
                 return _error(f"Chat not found: {session_id}", status=404)
+            session.update(memory.list_chat_messages_page(session_id))
             return jsonify({"session": session})
+
+    @app.get("/api/chat-sessions/<path:session_id>/messages")
+    def api_get_chat_messages(session_id: str):
+        with store() as memory:
+            if memory.get_chat_session(session_id) is None:
+                return _error("Chat not found.", status=404)
+            try:
+                page = memory.list_chat_messages_page(session_id, limit=int(request.args.get("limit", 50)), before=request.args.get("before", ""))
+            except ValueError as exc:
+                return _error(str(exc), status=400)
+            return jsonify(page)
 
     @app.patch("/api/chat-sessions/<path:session_id>")
     def api_update_chat_session(session_id: str):
@@ -252,12 +277,16 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
         content = str(payload.get("content", "")).strip()
         if not content:
             return _error("Enter a message.", status=400)
+        client_message_id = payload.get("client_message_id", "")
+        if not isinstance(client_message_id, str):
+            return _error("Message ID must be a string.", status=400)
         with store() as memory:
             try:
                 message = memory.add_chat_message(
                     session_id,
                     role,
                     content,
+                    client_message_id=client_message_id,
                     metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
                 )
             except ValueError as exc:
