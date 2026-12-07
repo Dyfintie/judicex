@@ -278,3 +278,19 @@ def register_features(bp, store_factory):
             matter(store,matter_id);item=record(store,matter_id,'voice',voice_id)
             if not item or not item.get('audio_file'): raise NotFound('Audio not available.')
             return send_file(Path(store.db_path).resolve().parent/'review_audio'/item['audio_file'],conditional=True)
+
+    @bp.post('/api/matter-review/demo')
+    def demo():
+        data=payload()
+        if data.get('fictional') is not True: raise BadRequest('Confirm fictional demo creation.')
+        with store_factory() as store:
+            matter_id='demo:'+str(uuid4())
+            store.create_matter('DEMO · Northstar unpaid invoice',client_name='Fictional Northstar Studio',summary='Fictional invoice dispute for team rehearsal. No real client data.',matter_id=matter_id,metadata={'fictional':True})
+            invoice=store.add_matter_document(matter_id,title='DEMO invoice 1042',kind='invoice',content='FICTIONAL DEMO ONLY. Invoice 1042 issued on 2026-11-01. Northstar Studio billed Example Retail EUR 2400. Payment due on 2026-12-01. No payment has been received.')['document']
+            email=store.add_matter_document(matter_id,title='DEMO client email',kind='email',content='FICTIONAL DEMO ONLY. Email dated 2026-12-02. The client says: We paid EUR 1200 on 2026-11-28. Please check your records.')['document']
+            store.create_generated_artifact(title='DEMO payment reminder',matter_id=matter_id,format='txt',content='Dear Example Retail,\nOur records show invoice 1042 for EUR 2400 remains unpaid.\nPlease provide payment confirmation.\nFictional draft for review only.')
+            save(store,matter_id,'evidence',dict(claim='Invoice 1042 remains unpaid',relation='supports',document_id=invoice['id'],quote='No payment has been received.'))
+            save(store,matter_id,'evidence',dict(claim='Invoice 1042 remains unpaid',relation='contradicts',document_id=email['id'],quote='We paid EUR 1200 on 2026-11-28.'))
+            save(store,matter_id,'evidence',dict(claim='Bank receipt for the claimed EUR 1200 payment',relation='missing',document_id='',quote=''))
+            save(store,matter_id,'voice',dict(title='DEMO typed client statement',typed=True,segments=[dict(start=0,end=0,text='The invoice was due on 2026-12-01. Please request the bank receipt.')],original_segments=[],reviewed=False))
+            return jsonify(matter_id=matter_id,title='DEMO · Northstar unpaid invoice')
