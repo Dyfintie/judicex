@@ -1615,6 +1615,8 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             "X-Accel-Buffering": "no",
         })
 
+    from .matter_review import register_matter_review
+    register_matter_review(app, store)
     return app
 
 
