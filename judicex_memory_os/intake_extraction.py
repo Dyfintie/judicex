@@ -103,7 +103,7 @@ FIELDS = {
 LAND_FIELDS = {
     "client": FIELDS["client"],
     "village": ("Village", (re.compile(r"\bvillage\s+(?:is|of|called)\s+(?P<value>[\w'’ -]{2,80}?)(?=\s+in\b|[.,!?]|$)", re.I),), "Which village is your field in?"),
-    "parcel": ("Gat or survey number", (re.compile(r"\b(?:gat|gut|survey)(?:\s+(?:number|no\.?))?\s+(?:is\s+)?(?P<value>\d{1,8}(?:/[\w-]{1,12})?)\b", re.I),), "Do you know the Gat or survey number from your papers?"),
+    "parcel": ("Gat or survey number", (re.compile(r"\b(?:gat|gut|survey)(?:\s+(?:number|no\.?))?\s+(?:is\s+)?(?P<value>\d{1,8}(?:[/-]\w{1,12})*)(?![\w/-])", re.I),), "Do you know the Gat or survey number from your papers?"),
     "issue": ("What changed", (re.compile(r"\b(?P<value>(?:my|the)\s+neighbou?r\s+(?:has\s+)?moved\s+(?:the|a)\s+fence[^.!?]{0,100})", re.I),), "What changed at the edge of your field?"),
     "observed_date": ("First noticed on", (re.compile(rf"\b(?:first\s+)?noticed(?:\s+it)?\s+on\s+{ANY_DATE}", re.I),), "When did you first see that the boundary had changed?"),
     "goal": ("What the farmer wants", (re.compile(r"\bI\s+(?:just\s+)?want\s+(?P<value>[^.!?]{3,110})", re.I),), "What would you like to happen next?"),

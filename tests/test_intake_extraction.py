@@ -1,6 +1,6 @@
 import unittest
 
-from judicex_memory_os.intake_extraction import parse_date, suggestions
+from judicex_memory_os.intake_extraction import LAND_FIELDS, parse_date, suggestions
 
 
 def form(*lines):
@@ -41,6 +41,19 @@ class DemoScriptTests(unittest.TestCase):
         self.assertEqual(result["due_date"]["status"], "missing")
         self.assertEqual(result["due_date"]["value"], "")
         self.assertEqual(result["due_date"]["question"], "What was the payment due date?")
+
+
+class FarmParcelTests(unittest.TestCase):
+    def test_parcel_subdivisions_keep_their_full_identifiers_and_sources(self):
+        turns = [{"text": f"The paper says Gat number {parcel}."}
+                 for parcel in ("42/1/A", "42/1/B", "42-2", "42/1/A")]
+        field = suggestions(turns, fields=LAND_FIELDS)["parcel"]
+        self.assertEqual(field["status"], "conflicting")
+        self.assertEqual(values(field), [("42/1/A", [1, 4]), ("42/1/B", [2]), ("42-2", [3])])
+
+    def test_incomplete_parcel_does_not_suggest_a_shorter_number(self):
+        field = suggestions([{"text": "The paper says Gat number 42/."}], fields=LAND_FIELDS)["parcel"]
+        self.assertEqual(field["status"], "missing")
 
 
 class ConflictTests(unittest.TestCase):
