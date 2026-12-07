@@ -1659,11 +1659,11 @@ def _docx_response(title: str, content: str):
     try:
         from docx import Document as DocxDocument
     except ImportError as exc:
-        raise RuntimeError("python-docx non è installato.") from exc
+        raise RuntimeError("Install python-docx to export Word documents.") from exc
     doc = DocxDocument()
     clean_title = title.strip() or "Judicex"
     doc.add_heading(clean_title, level=1)
-    doc.add_paragraph(f"Esportato da Judicex il {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
+    doc.add_paragraph(f"Exported by Judicex on {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}")
     _add_docx_body(doc, str(content or ""))
     data = io.BytesIO()
     doc.save(data)
@@ -1827,7 +1827,7 @@ def _matter_docx_response(matter: dict[str, Any], documents: list[dict[str, Any]
     try:
         from docx import Document as DocxDocument
     except ImportError as exc:
-        raise RuntimeError("python-docx non è installato.") from exc
+        raise RuntimeError("Install python-docx to export Word documents.") from exc
     doc = DocxDocument()
     title = matter.get("title") or "Judicex matter"
     doc.add_heading(title, level=1)
@@ -1865,14 +1865,14 @@ def _matter_zip_response(matter: dict[str, Any], documents: list[dict[str, Any]]
             json.dumps({"matter": matter, "documents": [_document_export_meta(item) for item in documents]}, ensure_ascii=False, indent=2),
         )
         for index, item in enumerate(documents, start=1):
-            stem = _safe_filename(f"{index:03d}_{item.get('title') or 'documento'}", "txt")
+            stem = _safe_filename(f"{index:03d}_{item.get('title') or 'document'}", "txt")
             archive.writestr(f"documents/{stem}", str(item.get("content") or ""))
     data.seek(0)
     return send_file(
         data,
         mimetype="application/zip",
         as_attachment=True,
-        download_name=_safe_filename(str(matter.get("title") or "fascicolo"), "zip"),
+        download_name=_safe_filename(str(matter.get("title") or "matter"), "zip"),
     )
 
 
@@ -1983,7 +1983,7 @@ def _ocr_pdf_with_ollama(source_path: Path, *, ollama_host: str, model: str, max
             "engine": "ollama",
             "model": model,
             "pages": page_count,
-            "note": "PDF senza testo incorporato. Per leggerlo con glm-5:cloud installa l'extra OCR, poi riprova.",
+            "note": "This PDF has no embedded text. Install the OCR extra and try again.",
         }
     try:
         pdf = fitz.open(str(source_path))
@@ -1995,7 +1995,7 @@ def _ocr_pdf_with_ollama(source_path: Path, *, ollama_host: str, model: str, max
     total_pages = len(pdf)
     if total_pages < 1:
         pdf.close()
-        return {"status": "ocr_empty", "text": "", "engine": "ollama", "model": model, "pages": 0, "note": "PDF senza pagine leggibili."}
+        return {"status": "ocr_empty", "text": "", "engine": "ollama", "model": model, "pages": 0, "note": "This PDF has no readable pages."}
     limit = max(1, min(_safe_positive_int(max_pages, default=20), total_pages))
     try:
         for index in range(limit):
@@ -2005,10 +2005,10 @@ def _ocr_pdf_with_ollama(source_path: Path, *, ollama_host: str, model: str, max
                 pixmap.tobytes("png"),
                 ollama_host=ollama_host,
                 model=model,
-                label=f"pagina {index + 1}",
+                label=f"page {index + 1}",
             )
             if result.get("text"):
-                page_texts.append(f"[Pagina {index + 1}]\n{result['text']}")
+                page_texts.append(f"[Page {index + 1}]\n{result['text']}")
             elif result.get("error") or result.get("note"):
                 errors.append(str(result.get("error") or result.get("note")))
     finally:
@@ -2018,7 +2018,7 @@ def _ocr_pdf_with_ollama(source_path: Path, *, ollama_host: str, model: str, max
     if text:
         payload: dict[str, Any] = {"status": "ocr_done", "text": text, "engine": "ollama", "model": model, "pages": page_count, "processed_pages": limit}
         if limit < page_count:
-            payload["note"] = f"OCR applicato alle prime {limit} pagine su {page_count}. Aumenta JUDICEX_OCR_MAX_PDF_PAGES per elaborarne di più."
+            payload["note"] = f"OCR processed the first {limit} of {page_count} pages. Increase JUDICEX_OCR_MAX_PDF_PAGES to process more."
         return payload
     return {
         "status": "ocr_empty",
@@ -2027,7 +2027,7 @@ def _ocr_pdf_with_ollama(source_path: Path, *, ollama_host: str, model: str, max
         "model": model,
         "pages": page_count,
         "processed_pages": limit,
-        "note": errors[0] if errors else "glm-5:cloud non ha restituito testo leggibile.",
+        "note": errors[0] if errors else f"{model} returned no readable text.",
     }
 
 
@@ -2038,12 +2038,12 @@ def _ocr_image_file_with_ollama(source_path: Path, *, ollama_host: str, model: s
         return {"status": "error", "text": "", "engine": "ollama", "model": model, "error": str(exc)}
 
 
-def _ocr_image_bytes_with_ollama(image_bytes: bytes, *, ollama_host: str, model: str, label: str = "immagine") -> dict[str, Any]:
+def _ocr_image_bytes_with_ollama(image_bytes: bytes, *, ollama_host: str, model: str, label: str = "image") -> dict[str, Any]:
     prompt = (
-        "Trascrivi fedelmente tutto il testo visibile in questa immagine. "
-        "Mantieni righe, numeri, date, importi, nomi e punteggiatura. "
-        "Non riassumere, non commentare, non aggiungere spiegazioni. "
-        "Se una parola non e leggibile usa [illeggibile]. Restituisci solo la trascrizione."
+        "Transcribe all visible text in its original language. "
+        "Preserve lines, numbers, dates, amounts, names and punctuation. "
+        "Do not summarize or add commentary. "
+        "Use [illegible] for unreadable words. Return only the transcription."
     )
     image_b64 = base64.b64encode(image_bytes).decode("ascii")
     try:
@@ -2062,7 +2062,7 @@ def _ocr_image_bytes_with_ollama(image_bytes: bytes, *, ollama_host: str, model:
             "engine": "ollama",
             "model": model,
             "error": str(exc),
-            "note": f"Avvia Ollama e rendi disponibile il modello {model} per usare OCR AI.",
+            "note": f"Start Ollama and make sure the {model} model is available for OCR.",
         }
     clean_text = _clean_ocr_output(text)
     return {"status": "ocr_done", "text": clean_text, "engine": "ollama", "model": model, "source": label}
@@ -2108,7 +2108,7 @@ def _ocr_image_with_tesseract(source_path: Path, *, language="ita+eng", timeout=
             "status": "ocr_engine_missing",
             "text": "",
             "engine": "tesseract",
-            "note": "Tesseract non è installato nel sistema.",
+            "note": "Tesseract is not installed on this system.",
         }
     try:
         proc = subprocess.run(
@@ -2146,7 +2146,7 @@ def _review_csv_response(review: dict[str, Any]):
         data,
         mimetype="text/csv; charset=utf-8",
         as_attachment=True,
-        download_name=_safe_filename(review.get("title", "tabella"), "csv"),
+        download_name=_safe_filename(review.get("title", "table"), "csv"),
     )
 
 
@@ -2154,11 +2154,11 @@ def _review_docx_response(review: dict[str, Any]):
     try:
         from docx import Document as DocxDocument
     except ImportError as exc:
-        raise RuntimeError("python-docx non è installato.") from exc
+        raise RuntimeError("Install python-docx to export Word documents.") from exc
     columns = review.get("columns") or []
     rows = review.get("rows") or []
     doc = DocxDocument()
-    doc.add_heading(str(review.get("title") or "Tabella Judicex"), level=1)
+    doc.add_heading(str(review.get("title") or "Judicex table"), level=1)
     table = doc.add_table(rows=1, cols=max(1, len(columns)))
     for index, column in enumerate(columns):
         table.rows[0].cells[index].text = str(column.get("label") or column.get("key") or "")
@@ -2173,7 +2173,7 @@ def _review_docx_response(review: dict[str, Any]):
         data,
         mimetype="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         as_attachment=True,
-        download_name=_safe_filename(review.get("title", "tabella"), "docx"),
+        download_name=_safe_filename(review.get("title", "table"), "docx"),
     )
 
 
@@ -2242,7 +2242,7 @@ def _review_xlsx_response(review: dict[str, Any]):
         data,
         mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         as_attachment=True,
-        download_name=_safe_filename(review.get("title", "tabella"), "xlsx"),
+        download_name=_safe_filename(review.get("title", "table"), "xlsx"),
     )
 
 
@@ -2436,7 +2436,7 @@ def _render_custom_template(template: dict[str, Any], params: dict[str, str]) ->
     required = [str(item) for item in template.get("required_params", [])]
     missing = [key for key in required if not params.get(key)]
     if missing:
-        raise DraftingError(f"parametri mancanti: {missing}")
+        raise DraftingError("Missing fields: " + ", ".join(missing))
 
     def replace(match: re.Match[str]) -> str:
         key = match.group(1)
