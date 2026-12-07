@@ -212,3 +212,69 @@ def register_features(bp, store_factory):
             count=store.conn.execute('SELECT COUNT(*) FROM matter_documents WHERE matter_id=?',(matter_id,)).fetchone()[0]
             if not count: issues.append(dict(kind='missing documents',text='No source documents uploaded.'))
             return jsonify(issues=issues,documents=count,scope='Checks cover recorded claims, citations, revisions and matter fields. They do not establish legal completeness.')
+
+    @bp.route('/api/matter-review/<matter_id>/voice',methods=['GET','POST'])
+    def voice(matter_id):
+        import io
+        with store_factory() as store:
+            matter(store,matter_id)
+            if request.method=='POST':
+                upload=request.files.get('audio')
+                if upload is None: raise BadRequest('Choose an audio recording.')
+                audio=upload.read(20*1024*1024+1)
+                if not audio or len(audio)>20*1024*1024: raise BadRequest('Audio must be between 1 byte and 20 MB.')
+                from .intake import speech_model
+                try:
+                    model=speech_model()
+                except Exception:
+                    return jsonify(error='Local Whisper model is unavailable. Install the intake dependencies and local model, or use a typed transcript.'),503
+                try:
+                    chunks,_=model.transcribe(io.BytesIO(audio),language='en',vad_filter=True)
+                    segments=[dict(start=float(s.start),end=float(s.end),text=s.text.strip()) for s in chunks]
+                except Exception:
+                    raise BadRequest('The recording could not be decoded or transcribed.')
+                if not segments: raise BadRequest('No speech found in the recording.')
+                from pathlib import Path
+                folder=Path(store.db_path).parent/'review_audio';folder.mkdir(exist_ok=True)
+                audio_id=str(uuid4());path=folder/(audio_id+'.audio');path.write_bytes(audio)
+                try:
+                    voice_id=save(store,matter_id,'voice',dict(title=(upload.filename or 'Voice note')[:200],segments=segments,original_segments=segments,audio_file=path.name,reviewed=False))
+                except Exception:
+                    path.unlink(missing_ok=True);raise
+                return jsonify(id=voice_id)
+            items=records(store,matter_id,'voice')
+            for item in items: item.pop('audio_file',None)
+            return jsonify(items=items)
+
+    @bp.post('/api/matter-review/<matter_id>/voice/typed')
+    def typed_voice(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id);data=payload();text=field(data,'text',50000)
+            return jsonify(id=save(store,matter_id,'voice',dict(title=field(data,'title',200),segments=[dict(start=0,end=0,text=text)],original_segments=[],reviewed=False,typed=True)))
+
+    @bp.post('/api/matter-review/<matter_id>/voice/<voice_id>/review')
+    def review_voice(matter_id,voice_id):
+        with store_factory() as store:
+            matter(store,matter_id);item=record(store,matter_id,'voice',voice_id)
+            if not item: raise NotFound('Voice note not found.')
+            data=payload();reviewer=field(data,'reviewer',200);segments=data.get('segments')
+            if not isinstance(segments,list) or len(segments)!=len(item['segments']): raise BadRequest('Keep the original segment boundaries.')
+            corrected=[]
+            for original,changed in zip(item['segments'],segments):
+                if not isinstance(changed,dict): raise BadRequest('Invalid transcript segment.')
+                corrected.append(dict(start=original['start'],end=original['end'],text=field(changed,'text',10000)))
+            content='\n'.join(('[%0.2f–%0.2f] '%(s['start'],s['end']) if not item.get('typed') else '')+s['text'] for s in corrected)
+            result=store.add_matter_document(matter_id,title=item['title']+' — reviewed transcript',kind='transcript',content=content,metadata={'voice_id':voice_id,'segments':corrected,'reviewer':reviewer,'typed':item.get('typed',False)})
+            item.update(segments=corrected,reviewed=True,reviewer=reviewer,document_id=result['document']['id'])
+            for key in ['id','created_at','updated_at']: item.pop(key,None)
+            save(store,matter_id,'voice',item,voice_id)
+            return jsonify(document_id=result['document']['id'],facts=result['facts'])
+
+    @bp.get('/api/matter-review/<matter_id>/voice/<voice_id>/audio')
+    def voice_audio(matter_id,voice_id):
+        from flask import send_file
+        from pathlib import Path
+        with store_factory() as store:
+            matter(store,matter_id);item=record(store,matter_id,'voice',voice_id)
+            if not item or not item.get('audio_file'): raise NotFound('Audio not available.')
+            return send_file(Path(store.db_path).resolve().parent/'review_audio'/item['audio_file'],conditional=True)
