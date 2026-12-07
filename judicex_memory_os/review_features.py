@@ -153,3 +153,25 @@ def register_features(bp, store_factory):
                 save(store,matter_id,'checkpoint',dict(snapshot=current,reviewer=field(data,'reviewer',200)))
             for item in items: item.pop('content',None)
             return jsonify(items=items,removed=[key for key in baseline if key not in current],snapshot=current,last_reviewed=previous[-1]['created_at'] if previous else None)
+
+    @bp.route('/api/matter-review/<matter_id>/deadlines',methods=['GET','POST'])
+    def deadlines(matter_id):
+        from datetime import date
+        with store_factory() as store:
+            matter(store,matter_id)
+            if request.method=='POST':
+                data=payload(); reviewer=field(data,'reviewer',200)
+                if data.get('confirmed') is not True: raise BadRequest('Lawyer confirmation is required.')
+                fact=store.conn.execute('SELECT * FROM matter_facts WHERE id=? AND matter_id=?',(field(data,'fact_id',500),matter_id)).fetchone()
+                if not fact: raise BadRequest('Choose a date from this matter.')
+                try: due=date.fromisoformat(field(data,'due_date',10)).isoformat()
+                except ValueError: raise BadRequest('Enter a valid deadline date.')
+                title=field(data,'title',200)
+                # A deterministic event ID makes repeated confirmation harmless.
+                event_id='deadline:'+fact['id']
+                timestamp=now()
+                store.conn.execute('INSERT OR IGNORE INTO matter_events VALUES (?,?,?,?,?,?,?,?)',(event_id,matter_id,due,title,'Confirmed by '+reviewer+' at '+timestamp+'\nSource: '+fact['source_quote'],fact['document_id'],timestamp,timestamp))
+                store.commit()
+            confirmed={r['id'].removeprefix('deadline:') for r in store.conn.execute("SELECT id FROM matter_events WHERE matter_id=? AND id LIKE 'deadline:%'",(matter_id,))}
+            candidates=[dict(r) for r in store.conn.execute("SELECT id,date_value,text,source_quote,document_id FROM matter_facts WHERE matter_id=? AND (date_value<>'' OR fact_type='deadline')",(matter_id,))]
+            return jsonify(items=[dict(r,confirmed=r['id'] in confirmed) for r in candidates])
