@@ -590,7 +590,7 @@ function renderWorkflowOptions(workflowPacks) {
   state.workflowPacks = workflowPacks || [];
   els.workflowPackSelect.innerHTML = workflowPacks.length
     ? workflowPacks.map((pack) => {
-      const source = pack.source === "sqlite" ? " · creato" : "";
+      const source = pack.source === "sqlite" ? " · custom" : "";
       return `<option value="${escapeHtml(pack.id)}">${escapeHtml(pack.label || pack.id)}${escapeHtml(source)}</option>`;
     }).join("")
     : `<option value="">No workflow</option>`;
@@ -603,7 +603,7 @@ function renderMatterList() {
       return `
         <button data-matter-id="${escapeHtml(matter.id)}" class="matter-item mb-1 w-full rounded-md px-3 py-3 text-left hover:bg-slate-50 ${active ? "is-active" : ""}">
           <div class="truncate text-sm font-medium">${escapeHtml(matter.title)}</div>
-          <div class="mt-1 truncate text-xs text-muted">${escapeHtml(matter.client_name || "No client")} · ${escapeHtml(matter.area || "area")}</div>
+          <div class="mt-1 truncate text-xs text-muted">${escapeHtml(matter.client_name || "No client")} · ${escapeHtml(areaLabel(matter.area) || "area")}</div>
         </button>
       `;
     }).join("")
@@ -633,7 +633,7 @@ function renderActiveMatter() {
   if (intakeLink) intakeLink.href = matter ? `/intake?matter=${encodeURIComponent(matter.id)}` : "/intake";
   if (!matter) {
     els.activeMatterTitle.textContent = "No matter selected";
-    els.activeMatterMeta.textContent = "Workspace legale verificabile";
+    els.activeMatterMeta.textContent = "Evidence-based legal workspace";
     return;
   }
   els.activeMatterTitle.textContent = matter.title;
@@ -643,7 +643,7 @@ function renderActiveMatter() {
 async function refreshMatterContext() {
   if (!state.activeMatterId) {
     state.lastContext = null;
-    els.factsPanel.innerHTML = `<div class="text-muted">No matter selected selezionato.</div>`;
+    els.factsPanel.innerHTML = `<div class="text-muted">No matter selected.</div>`;
     renderDedicatedView();
     return;
   }
@@ -804,10 +804,10 @@ function renderAnnotations(annotations) {
     ? annotations.map((annotation) => `
       <div class="rounded-md border border-line px-2 py-1.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="font-medium">Pagina ${escapeHtml(annotation.page_number)}</span>
+          <span class="font-medium">Page ${escapeHtml(annotation.page_number)}</span>
           <button data-annotation-id="${escapeHtml(annotation.id)}" class="delete-annotation text-gray-400 hover:text-red-600" type="button">Delete</button>
         </div>
-        <div class="mt-0.5 text-gray-600">${escapeHtml(annotation.note || "Annotazione")}</div>
+        <div class="mt-0.5 text-gray-600">${escapeHtml(annotation.note || "Annotation")}</div>
       </div>
     `).join("")
     : `<div class="rounded-md border border-line bg-gray-50 px-2 py-2 text-gray-500">No annotations.</div>`;
@@ -826,7 +826,7 @@ function renderComments(comments) {
       <div class="rounded-md border border-line px-2 py-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="font-medium">${escapeHtml(comment.status || "open")}</span>
-          <button data-comment-id="${escapeHtml(comment.id)}" class="resolve-comment text-gray-400 hover:text-ink" type="button">Risolvi</button>
+          <button data-comment-id="${escapeHtml(comment.id)}" class="resolve-comment text-gray-400 hover:text-ink" type="button">Resolve</button>
         </div>
         <div class="mt-0.5 text-gray-600">${escapeHtml(comment.body)}</div>
       </div>
@@ -901,15 +901,15 @@ function appendMessage(role, content, meta = "") {
     ? `
         <div class="mb-2 flex items-center justify-between gap-3">
           <div class="min-w-0 text-xs opacity-70">${escapeHtml(metaText)}</div>
-          <button data-copy-message-id="${copyId}" class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition ${copyButton}" type="button" title="Copia messaggio">
+          <button data-copy-message-id="${copyId}" class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition ${copyButton}" type="button" title="Copy message">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-            <span>Copia</span>
+            <span>Copy</span>
           </button>
         </div>`
     : `
-        <button data-copy-message-id="${copyId}" class="absolute right-3 top-3 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs opacity-0 transition group-hover:opacity-100 ${copyButton}" type="button" title="Copia messaggio">
+        <button data-copy-message-id="${copyId}" class="absolute right-3 top-3 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs opacity-0 transition group-hover:opacity-100 ${copyButton}" type="button" title="Copy message">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
-          <span>Copia</span>
+          <span>Copy</span>
         </button>`;
   const html = `
     <div class="mb-4 flex ${align}">
@@ -945,10 +945,10 @@ async function copyMessageText(button) {
     } else {
       copyTextFallback(text);
     }
-    setCopyButtonLabel(button, "Copiato");
+    setCopyButtonLabel(button, "Copied");
   } catch (error) {
     copyTextFallback(text);
-    setCopyButtonLabel(button, "Copiato");
+    setCopyButtonLabel(button, "Copied");
   }
 }
 
@@ -967,7 +967,7 @@ function copyTextFallback(text) {
 function setCopyButtonLabel(button, label) {
   const labelNode = button?.querySelector("span");
   if (!labelNode) return;
-  const previous = labelNode.textContent || "Copia";
+  const previous = labelNode.textContent || "Copy";
   labelNode.textContent = label;
   window.setTimeout(() => {
     labelNode.textContent = previous;
@@ -1106,7 +1106,7 @@ async function maybeCreateArtifactFromChat(question, result) {
       return payload.artifact;
     }
   } catch (error) {
-    appendMessage("assistant", `Failed to create file: ${error.message}`, "documento");
+    appendMessage("assistant", `Failed to create file: ${error.message}`, "document");
   }
   return null;
 }
@@ -1122,7 +1122,7 @@ function appendArtifactCard(artifact, document = null) {
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
             <div class="text-sm font-semibold text-ink">${escapeHtml(title)}</div>
-            <div class="mt-1 text-xs leading-5 text-gray-500">${escapeHtml(format)} pronto. ${escapeHtml(docLine)}</div>
+            <div class="mt-1 text-xs leading-5 text-gray-500">${escapeHtml(format)} ready. ${escapeHtml(docLine)}</div>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
             <button data-artifact-open="${escapeHtml(artifact.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Preview</button>
@@ -1176,7 +1176,7 @@ function artifactFormatLabel(format) {
     docx: "Word",
     pdf: "PDF",
     md: "Markdown",
-    txt: "Testo",
+    txt: "Plain text",
   }[normalized] || "Document";
 }
 
@@ -1188,12 +1188,12 @@ function artifactDownloadUrl(artifact, format) {
 function answerStatusLabel(status) {
   const normalized = String(status || "").toLowerCase();
   return {
-    operational: "risposta pronta",
+    operational: "answer ready",
     grounded: "grounded with sources",
-    limited: "grounded with sources parziali",
+    limited: "partially supported by sources",
     abstain: "needs sources",
     chat: "judicex",
-    analysis: "analisi",
+    analysis: "analysis",
   }[normalized] || "judicex";
 }
 
@@ -1217,24 +1217,24 @@ function agentStatusClasses(status) {
 function statusLabel(status) {
   const normalized = String(status || "pending").toLowerCase();
   const labels = {
-    completed: "completato",
-    running: "in corso",
-    limited: "limitato",
-    operational: "operativo",
-    analysis: "analisi",
-    grounded: "fondato",
-    abstain: "non risponde",
+    completed: "completed",
+    running: "in progress",
+    limited: "limited",
+    operational: "operational",
+    analysis: "analysis",
+    grounded: "grounded",
+    abstain: "insufficient evidence",
     chat: "chat",
-    failed: "bloccato",
-    skipped: "saltato",
-    pending: "in attesa",
+    failed: "failed",
+    skipped: "skipped",
+    pending: "pending",
   };
   return labels[normalized] || normalized;
 }
 
 function renderAgentStep(step, index) {
-  const title = step?.title || `Passaggio ${index + 1}`;
-  const detail = step?.detail || "";
+  const title = step?.title ? friendlyThinkingTitle(step.title) : `Step ${index + 1}`;
+  const detail = step?.detail ? friendlyThinkingDetail(step.detail) : "";
   const status = step?.status || "pending";
   return `
     <div class="rounded-md border border-line bg-white px-3 py-2">
@@ -1254,8 +1254,8 @@ function renderAgentTrace(trace) {
   wrap.innerHTML = `
     <div class="w-full max-w-3xl rounded-lg border border-line bg-panel px-4 py-3 shadow-soft">
       <div class="mb-3 flex items-center justify-between gap-3">
-        <div class="text-[12px] font-semibold uppercase tracking-[0.12em] text-muted">Draftsvita assistente</div>
-        <div class="text-[12px] text-subtle">${escapeHtml(trace.length)} passaggi</div>
+        <div class="text-[12px] font-semibold uppercase tracking-[0.12em] text-muted">Assistant activity</div>
+        <div class="text-[12px] text-subtle">${escapeHtml(trace.length)} steps</div>
       </div>
       <div class="space-y-2">
         ${trace.map((step, index) => renderAgentStep(step, index)).join("")}
@@ -1297,7 +1297,7 @@ async function loadDraftTemplates() {
   const payload = await api("/api/draft-templates");
   state.draftTemplates = payload.templates || [];
   els.draftTemplateSelect.innerHTML = state.draftTemplates.length
-    ? state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · creato" : ""}</option>`).join("")
+    ? state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · custom" : ""}</option>`).join("")
     : `<option value="">No templates</option>`;
 }
 
@@ -1422,7 +1422,7 @@ function renderDedicatedOnboarding() {
   const hasSources = Number(state.health?.documents || 0) > 0;
   return `
     <div class="grid gap-4 lg:grid-cols-[1.1fr_.9fr]">
-      ${pageSection("Percorso consigliato", `
+      ${pageSection("Getting started", `
         <div class="space-y-3">
           ${onboardingStep("1", "Choose AI Provider", hasProvider, "Local Ollama, Groq, OpenAI, Claude, or no LLM.", "provider")}
           ${onboardingStep("2", "Create a Matter", hasMatter, "Open a case file and connect documents, chats, and analysis.", "matters")}
@@ -1431,11 +1431,11 @@ function renderDedicatedOnboarding() {
           ${onboardingStep("5", "Ask First Question", false, "Ask for operational advice, a checklist, or a draft.", "chat")}
         </div>
         <div class="mt-4 flex flex-wrap gap-2">
-          <button data-page-action="complete-onboarding" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Segna completato</button>
+          <button data-page-action="complete-onboarding" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Mark as complete</button>
           <button data-page-action="open-view" data-target-view="chat" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Go to chat</button>
         </div>
       `)}
-      ${pageSection("Metodo semplice", `
+      ${pageSection("Using the workspace", `
         <div class="space-y-3 text-sm leading-6 text-gray-600">
           <p>Judicex works best with a matter, documents, and sources. Assistant memory preserves preferences and operational lessons, but does not replace legal sources.</p>
           <p>To get started right away: create a matter, upload at least one document, and ask for a practical checklist.</p>
@@ -1538,11 +1538,11 @@ function renderSearchResults() {
 function searchTypeLabel(type) {
   return {
     chat: "Chat",
-    message: "Messaggio",
+    message: "Message",
     matter: "Matter",
     document: "Document",
-    fact: "Fatto",
-    memory: "Memoria",
+    fact: "Fact",
+    memory: "Memory",
   }[type] || "Result";
 }
 
@@ -1589,7 +1589,7 @@ function renderPageDocumentCard(document) {
       <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(kind)}${created ? ` · ${escapeHtml(created)}` : ""}</div>
       <div class="mt-3 flex flex-wrap gap-2">
         <button data-page-action="open-document" data-document-id="${escapeHtml(document.id)}" class="h-8 rounded-md bg-ink px-3 text-xs font-medium text-white" type="button">Open</button>
-        <button data-page-action="open-document-panel" data-document-id="${escapeHtml(document.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Pannello</button>
+        <button data-page-action="open-document-panel" data-document-id="${escapeHtml(document.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Panel</button>
         <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download" target="_blank">Download</a>
         <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/matter-documents/${encodeURIComponent(document.id)}/download?format=docx" target="_blank">DOCX</a>
       </div>
@@ -1624,23 +1624,23 @@ function renderDedicatedWorkflows() {
   const selected = state.pageWorkflow.selectedId || els.workflowPackSelect?.value || packs[0]?.id || "";
   state.pageWorkflow.selectedId = selected;
   const options = packs.length
-    ? packs.map((pack) => `<option value="${escapeHtml(pack.id)}" ${pack.id === selected ? "selected" : ""}>${escapeHtml(pack.label || pack.id)}${pack.source === "sqlite" ? " · creato" : ""}</option>`).join("")
+    ? packs.map((pack) => `<option value="${escapeHtml(pack.id)}" ${pack.id === selected ? "selected" : ""}>${escapeHtml(pack.label || pack.id)}${pack.source === "sqlite" ? " · custom" : ""}</option>`).join("")
     : `<option value="">No workflow</option>`;
   return `
     <div class="space-y-4">
-      ${pageSection("Esecuzione", `
+      ${pageSection("Run workflow", `
         <select id="pageWorkflowSelect" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">${options}</select>
         <textarea id="pageWorkflowThesis" rows="5" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm outline-none focus:border-ink" placeholder="Objective or thesis to check">${escapeHtml(state.pageWorkflow.thesis || "")}</textarea>
         <div class="mt-3 flex flex-wrap gap-2">
-          <button data-page-action="run-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Esegui</button>
+          <button data-page-action="run-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Run</button>
           <button data-page-action="load-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Load</button>
-          <button data-page-action="duplicate-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Duplica</button>
+          <button data-page-action="duplicate-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Duplicate</button>
           <button data-page-action="delete-workflow" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Delete</button>
         </div>
         <pre id="pageWorkflowOutput" class="mt-3 max-h-80 overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 p-3 text-xs leading-5 text-white">${escapeHtml(state.pageWorkflow.output || state.pageWorkflow.status || "")}</pre>
       `)}
-      ${pageSection("Builder workflow", `
-        <input id="pageWorkflowLabel" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Nome workflow" value="${escapeHtml(state.pageWorkflow.label || "")}">
+      ${pageSection("Workflow builder", `
+        <input id="pageWorkflowLabel" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Workflow name" value="${escapeHtml(state.pageWorkflow.label || "")}">
         <textarea id="pageWorkflowRequirements" rows="12" class="mt-3 w-full resize-y rounded-md border border-line p-3 font-mono text-xs leading-5 outline-none focus:border-ink" placeholder="One requirement per line: Label | fact keywords | doc keywords | required/optional | suggestion">${escapeHtml(state.pageWorkflow.requirements || "")}</textarea>
         <div class="mt-3 flex flex-wrap gap-2">
           <button data-page-action="create-workflow" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Create and use</button>
@@ -1666,13 +1666,13 @@ function renderDedicatedTables() {
   const table = state.activeReview ? renderPageReviewTable(state.activeReview) : `<div class="text-sm text-gray-500">Create or open a table to edit it.</div>`;
   return `
     <div class="space-y-4">
-      ${pageSection("Tables salvate", `
+      ${pageSection("Saved tables", `
         <input id="pageTabularQuery" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Table filter" value="${escapeHtml(state.pageReview.query || "")}">
         <button data-page-action="create-review" class="mt-2 h-9 w-full rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Create table</button>
         <div id="pageReviewStatus" class="mt-2 text-sm text-gray-500">${escapeHtml(state.pageReview.status || "")}</div>
         <div class="mt-4 max-h-[520px] overflow-auto">${list}</div>
       `)}
-      ${pageSection("Review modificabile", table)}
+      ${pageSection("Editable review", table)}
     </div>
   `;
 }
@@ -1682,12 +1682,12 @@ function renderPageReviewTable(review) {
   const rows = filteredSortedReviewRows(review);
   return `
     <div class="mb-3 flex flex-wrap items-center gap-2">
-      <input id="pageReviewFilter" class="h-8 rounded-md border border-line px-3 text-xs outline-none focus:border-ink" placeholder="Filtra vista" value="${escapeHtml(state.activeReviewFilter || "")}">
+      <input id="pageReviewFilter" class="h-8 rounded-md border border-line px-3 text-xs outline-none focus:border-ink" placeholder="Filter view" value="${escapeHtml(state.activeReviewFilter || "")}">
       <select id="pageReviewSort" class="h-8 rounded-md border border-line px-3 text-xs outline-none focus:border-ink">
-        <option value="">Ordine originale</option>
+        <option value="">Original order</option>
         ${columns.map((column) => `<option value="${escapeHtml(column.key)}" ${state.activeReviewSortKey === column.key ? "selected" : ""}>${escapeHtml(column.label || column.key)}</option>`).join("")}
       </select>
-      <input id="pageReviewViewName" class="h-8 rounded-md border border-line px-3 text-xs outline-none focus:border-ink" placeholder="Nome vista" value="${escapeHtml(state.pageReview.viewName || "")}">
+      <input id="pageReviewViewName" class="h-8 rounded-md border border-line px-3 text-xs outline-none focus:border-ink" placeholder="View name" value="${escapeHtml(state.pageReview.viewName || "")}">
       <button data-page-action="save-review-view" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Save view</button>
       <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/tabular-reviews/${encodeURIComponent(review.id)}/export?format=csv" target="_blank">CSV</a>
       <a class="h-8 rounded-md border border-line px-3 py-2 text-xs text-gray-700 hover:bg-gray-50" href="/api/tabular-reviews/${encodeURIComponent(review.id)}/export?format=xlsx" target="_blank">XLSX</a>
@@ -1714,7 +1714,7 @@ function renderDedicatedDrafts() {
   const options = templates.length
     ? templates.map((template) => {
       const value = template.id || template.name;
-      return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · creato" : ""}</option>`;
+      return `<option value="${escapeHtml(value)}" ${value === selected ? "selected" : ""}>${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · custom" : ""}</option>`;
     }).join("")
     : `<option value="">No templates</option>`;
   const previewText = state.pageDraft.preview || "";
@@ -1730,14 +1730,14 @@ function renderDedicatedDrafts() {
   return `
     <div class="judicex-drafts-split grid gap-4 lg:grid-cols-[minmax(360px,440px)_1fr]">
       <div class="space-y-4">
-        ${pageSection("Scrivi all'agente", `
+        ${pageSection("Drafting instructions", `
           <textarea id="pageDraftInstruction" rows="9" class="w-full resize-y rounded-md border border-line p-3 text-base leading-7 outline-none focus:border-ink" placeholder="Example: prepare a payment order application for Alfa S.r.l. against Beta S.r.l. for €12,000 in unpaid invoices, Court of Milan.">${escapeHtml(state.pageDraft.instruction || "")}</textarea>
           <div class="mt-3 grid gap-2 md:grid-cols-[1fr_160px]">
             <select id="pageDraftTemplateSelect" class="h-10 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">
-              <option value="">Scegli automaticamente</option>
+              <option value="">Choose automatically</option>
               ${options}
             </select>
-            <input id="pageDraftAsOfDate" class="h-10 rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Data norme" value="${escapeHtml(asOfDate)}">
+            <input id="pageDraftAsOfDate" class="h-10 rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Law as of (YYYY-MM-DD)" value="${escapeHtml(asOfDate)}">
           </div>
           <div class="mt-3 flex flex-wrap gap-2">
             <button data-page-action="assistant-draft" class="h-10 rounded-md bg-ink px-4 text-sm font-medium text-white" type="button">Prepare draft</button>
@@ -1759,7 +1759,7 @@ function renderDedicatedDrafts() {
         <details class="rounded-md border border-line bg-white">
           <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-gray-700">Custom templates</summary>
           <div class="border-t border-line p-4">
-            <input id="pageDraftTemplateTitle" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Titolo template" value="${escapeHtml(state.pageDraft.title || "")}">
+            <input id="pageDraftTemplateTitle" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Template title" value="${escapeHtml(state.pageDraft.title || "")}">
             <input id="pageDraftTemplateParams" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Required fields: claimant, defendant, court" value="${escapeHtml(state.pageDraft.paramList || "")}">
             <textarea id="pageDraftTemplateBody" rows="14" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="Draft text. Use {claimant}, {defendant}, {court} where you want to insert data.">${escapeHtml(state.pageDraft.body || "")}</textarea>
             <button data-page-action="save-draft-template" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Save template</button>
@@ -1774,7 +1774,7 @@ function renderDedicatedDrafts() {
               <div class="mt-0.5 truncate text-xs text-gray-500">${escapeHtml(previewMeta)}</div>
             </div>
             <div class="flex items-center gap-2">
-              <button data-page-action="copy-draft-preview" class="h-8 rounded-md border border-line bg-white px-3 text-xs text-gray-700 hover:bg-gray-50 ${previewText ? "" : "opacity-50 pointer-events-none"}" type="button">Copia</button>
+              <button data-page-action="copy-draft-preview" class="h-8 rounded-md border border-line bg-white px-3 text-xs text-gray-700 hover:bg-gray-50 ${previewText ? "" : "opacity-50 pointer-events-none"}" type="button">Copy</button>
             </div>
           </div>
           <div class="flex-1 overflow-auto p-6">
@@ -1794,13 +1794,13 @@ function renderDedicatedTools() {
     ? tools.map((tool) => `<option value="${escapeHtml(tool.name)}" ${tool.name === selected ? "selected" : ""}>${escapeHtml(tool.name)}</option>`).join("")
     : `<option value="">No tools</option>`;
   const selectedTool = tools.find((tool) => tool.name === selected);
-  return pageSection("Esecuzione tool", `
+  return pageSection("Run tool", `
     <div class="space-y-4">
       <div>
         <select id="pageToolSelect" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">${options}</select>
         <div class="mt-3 rounded-md border border-line bg-gray-50 p-3 text-xs leading-5 text-gray-600">${escapeHtml(selectedTool?.description || "Select a tool.")}</div>
         <textarea id="pageToolArgs" rows="8" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="query: search documents&#10;limit: 10">${escapeHtml(state.pageTool.args || "")}</textarea>
-        <button data-page-action="run-tool" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Esegui tool</button>
+        <button data-page-action="run-tool" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Run tool</button>
       </div>
       <pre id="pageToolOutput" class="min-h-[360px] overflow-auto whitespace-pre-wrap rounded-md bg-gray-950 p-3 text-xs leading-5 text-white">${escapeHtml(state.pageTool.output || "")}</pre>
     </div>
@@ -1819,11 +1819,11 @@ function renderDedicatedMemory() {
       <article class="rounded-md border border-line bg-white p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-sm font-semibold text-ink">${escapeHtml(item.title || "Memoria")}</div>
+            <div class="text-sm font-semibold text-ink">${escapeHtml(item.title || "Memory")}</div>
             <div class="mt-1 text-xs text-gray-500">${escapeHtml(memoryKindLabel(item.kind))}${item.scope ? ` · ${escapeHtml(item.scope)}` : ""}</div>
           </div>
           <div class="flex gap-2">
-            <button data-page-action="edit-memory" data-memory-id="${escapeHtml(item.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Modifica</button>
+            <button data-page-action="edit-memory" data-memory-id="${escapeHtml(item.id)}" class="h-8 rounded-md border border-line px-3 text-xs text-gray-700 hover:bg-gray-50" type="button">Edit</button>
             <button data-page-action="delete-memory" data-memory-id="${escapeHtml(item.id)}" class="h-8 rounded-md px-3 text-xs text-gray-500 hover:bg-gray-100 hover:text-ink" type="button">Delete</button>
           </div>
         </div>
@@ -1835,11 +1835,11 @@ function renderDedicatedMemory() {
   return `
     <div class="grid gap-4 lg:grid-cols-[.9fr_1.1fr]">
       ${pageSection(state.pageMemory.editingId ? "Edit Memory" : "New Memory", `
-        <label class="text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageMemoryKind">Tipo</label>
+        <label class="text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageMemoryKind">Type</label>
         <select id="pageMemoryKind" class="mt-1 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">
           ${["preference", "instruction", "lesson", "decision", "note"].map((kind) => `<option value="${kind}" ${state.pageMemory.kind === kind ? "selected" : ""}>${memoryKindLabel(kind)}</option>`).join("")}
         </select>
-        <input id="pageMemoryTitle" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Titolo" value="${escapeHtml(state.pageMemory.title || "")}">
+        <input id="pageMemoryTitle" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Title" value="${escapeHtml(state.pageMemory.title || "")}">
         <textarea id="pageMemoryContent" rows="8" class="mt-3 w-full resize-y rounded-md border border-line p-3 text-sm leading-6 outline-none focus:border-ink" placeholder="Example: for business debt recovery, start with a checklist and then outline a strategy.">${escapeHtml(state.pageMemory.content || "")}</textarea>
         <input id="pageMemoryTags" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Comma-separated tags" value="${escapeHtml(state.pageMemory.tags || "")}">
         <div class="mt-3 flex flex-wrap gap-2">
@@ -1848,7 +1848,7 @@ function renderDedicatedMemory() {
         </div>
         <div class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageMemory.status || "")}</div>
       `)}
-      ${pageSection("Memorie salvate", `
+      ${pageSection("Saved memories", `
         <input id="pageMemoryQuery" class="h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="Search assistant memory" value="${escapeHtml(query)}">
         <div class="mt-3 grid gap-3">${list}</div>
       `)}
@@ -1858,15 +1858,31 @@ function renderDedicatedMemory() {
 
 function memoryKindLabel(kind) {
   return {
-    preference: "Preferenza",
-    instruction: "Istruzione",
-    lesson: "Lezione",
-    decision: "Decisione",
+    preference: "Preference",
+    instruction: "Instruction",
+    lesson: "Lesson",
+    decision: "Decision",
     note: "Note",
   }[kind] || kind || "Note";
 }
 
+function areaLabel(area) {
+  const labels = new Map([
+    ["civile", "Civil law"], ["lavoro", "Labour law"], ["penale", "Criminal law"],
+    ["costituzionale", "Constitutional law"], ["tributario", "Tax law"],
+  ]);
+  return labels.get(area) || area;
+}
+
 function renderDedicatedSources() {
+  const collectionLabels = new Map([
+    ["lavoro_core", "Employment and dismissal"],
+    ["civile_recupero_crediti", "Civil debt recovery"],
+    ["locazioni_sfratto", "Leases and eviction"],
+    ["costituzione_core", "Constitutional rights"],
+    ["penale_base", "General criminal law"],
+    ["tributario_core", "Tax law"],
+  ]);
   const bundles = state.officialBundles || [];
   const list = bundles.length
     ? bundles.map((bundle) => {
@@ -1880,10 +1896,10 @@ function renderDedicatedSources() {
           ? "bg-amber-50 text-amber-700 border border-amber-200"
           : "bg-gray-50 text-gray-600 border border-line";
       const badgeLabel = complete
-        ? `${imported}/${expected} importati`
+        ? `${imported}/${expected} imported`
         : partial
-          ? `${imported}/${expected} importati (parziale)`
-          : `0/${expected} non importato`;
+          ? `${imported}/${expected} imported (partial)`
+          : `0/${expected} imported`;
       const buttonLabel = complete ? "Update" : (partial ? "Finish import" : "Import");
       const buttonClass = complete
         ? "h-9 rounded-md border border-line bg-white px-3 text-sm text-gray-700 hover:bg-gray-50"
@@ -1892,10 +1908,10 @@ function renderDedicatedSources() {
       <article class="rounded-md border border-line bg-white p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div class="min-w-0 flex-1">
-            <div class="text-sm font-semibold text-ink">${escapeHtml(bundle.name)}</div>
+            <div class="text-sm font-semibold text-ink">${escapeHtml(collectionLabels.get(bundle.name) || bundle.name)}</div>
             <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-gray-500">
               <span class="inline-flex items-center rounded-full px-2 py-0.5 ${badgeClass}">${escapeHtml(badgeLabel)}</span>
-              <span>${escapeHtml((bundle.areas || []).join(", "))}</span>
+              <span>${escapeHtml((bundle.areas || []).map(areaLabel).join(", "))}</span>
             </div>
           </div>
           <button data-page-action="import-sources" data-bundle-name="${escapeHtml(bundle.name)}" class="${buttonClass}" type="button">${escapeHtml(buttonLabel)}</button>
@@ -1907,7 +1923,7 @@ function renderDedicatedSources() {
     : pageEmpty("No collections available.");
   return `
     <div class="space-y-4">
-      ${pageSection("Importazione", `
+      ${pageSection("Import sources", `
         <div class="grid gap-3 md:grid-cols-[220px_1fr]">
           <input id="pageSourcesAsOfDate" class="h-9 rounded-md border border-line px-3 text-sm outline-none focus:border-ink" value="${escapeHtml(state.pageSources.asOfDate || "")}" placeholder="YYYY-MM-DD">
           <div class="text-sm leading-6 text-gray-600">The date selects the version of the law in force on Normattiva. Importing requires an internet connection.</div>
@@ -1923,18 +1939,18 @@ function renderDedicatedSecurity() {
   const configured = Boolean(state.authStatus?.configured);
   return `
     <div class="grid gap-4 lg:grid-cols-[.9fr_1.1fr]">
-      ${pageSection("Password locale", `
+      ${pageSection("Local password", `
         <div class="rounded-md border border-line bg-gray-50 p-3 text-sm text-gray-600">
-          Stato: ${configured ? "password locale attiva" : "no local password set"}.
+          Status: ${configured ? "local password enabled" : "no local password set"}.
         </div>
         <input id="pageSecurityPassword" type="password" class="mt-3 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink" placeholder="New local password">
         <button data-page-action="set-local-password" class="mt-3 h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Save password</button>
-        ${configured ? `<button data-page-action="logout" class="ml-2 mt-3 h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Esci</button>` : ""}
+        ${configured ? `<button data-page-action="logout" class="ml-2 mt-3 h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Sign out</button>` : ""}
         <div class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageSecurity.status || "")}</div>
       `)}
       ${pageSection("Security Note", `
         <div class="space-y-3 text-sm leading-6 text-gray-600">
-          <p>La password protegge l'accesso locale all'app. Non trasforma Judicex in un sistema multiutente o SaaS.</p>
+          <p>The password protects local access to this app. This workspace uses a single shared login.</p>
           <p>Use disk encryption, secure backups, and environment variables for API keys when working with real data.</p>
         </div>
       `)}
@@ -2126,14 +2142,14 @@ function renderDedicatedProviderSettings() {
     : `<option value="">No models available</option>`;
   const modelStatus = state.llmModelOptionsStatus[provider] || "";
   const keyText = selectedProvider.api_key_env
-    ? `${selectedProvider.api_key_env}: ${settings.api_key_present ? "configurata" : "mancante"}`
+    ? `${selectedProvider.api_key_env}: ${settings.api_key_present ? "configured" : "missing"}`
     : provider === "none" ? "No API key required." : "No API key required.";
   return `
     <div class="space-y-4">
       ${pageSection("AI Providers", `
         <label class="text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageSettingsProvider">Provider</label>
         <select id="pageSettingsProvider" class="mt-1 h-9 w-full rounded-md border border-line px-3 text-sm outline-none focus:border-ink">${options}</select>
-        <label class="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageSettingsModel">Modello</label>
+        <label class="mt-4 block text-xs font-semibold uppercase tracking-wide text-gray-500" for="pageSettingsModel">Model</label>
         <div class="mt-1 flex gap-2">
           <select id="pageSettingsModel" class="h-9 min-w-0 flex-1 rounded-md border border-line px-3 text-sm outline-none focus:border-ink disabled:bg-gray-50 disabled:text-gray-400" ${disabled}>${modelSelectOptions}</select>
           <button data-page-action="refresh-provider-models" class="h-9 shrink-0 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50 disabled:text-gray-400" type="button" ${provider === "none" ? "disabled" : ""}>Refresh</button>
@@ -2144,7 +2160,7 @@ function renderDedicatedProviderSettings() {
         <div class="mt-4 rounded-md border border-line bg-gray-50 p-3 text-sm text-gray-600">${escapeHtml(keyText)}</div>
         <div class="mt-4 flex flex-wrap gap-2">
           <button data-page-action="save-settings" class="h-9 rounded-md bg-ink px-3 text-sm font-medium text-white" type="button">Save</button>
-          <button data-page-action="test-settings" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Test connessione</button>
+          <button data-page-action="test-settings" class="h-9 rounded-md border border-line px-3 text-sm text-gray-700 hover:bg-gray-50" type="button">Test connection</button>
         </div>
         <div id="pageSettingsStatus" class="mt-3 text-sm text-gray-500">${escapeHtml(state.pageSettings.status || "")}</div>
       `)}
@@ -2173,7 +2189,7 @@ function renderDedicatedMatters() {
           <div class="min-w-0">
             <div class="line-clamp-2 text-sm font-semibold leading-5 text-ink">${escapeHtml(matter.title)}</div>
             <div class="mt-2 truncate text-xs text-gray-500">${escapeHtml(matter.client_name || "No client")}</div>
-            <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(matter.area || "No area")}</div>
+            <div class="mt-1 truncate text-xs text-gray-500">${escapeHtml(areaLabel(matter.area) || "No area")}</div>
           </div>
         </button>
         <div class="mt-4 flex items-center justify-between gap-2 border-t border-line pt-3">
@@ -2247,7 +2263,7 @@ function renderReviewTable(review) {
   state.activeReview = review;
   refreshReviewExportLinks(review);
   if (els.reviewSortSelect) {
-    els.reviewSortSelect.innerHTML = [`<option value="">Ordine originale</option>`]
+    els.reviewSortSelect.innerHTML = [`<option value="">Original order</option>`]
       .concat(columns.map((column) => `<option value="${escapeHtml(column.key)}" ${state.activeReviewSortKey === column.key ? "selected" : ""}>${escapeHtml(column.label || column.key)}</option>`))
       .join("");
   }
@@ -2369,7 +2385,7 @@ function fillWorkflowBuilder(workflow, versions = []) {
     req.label || req.id || "",
     (req.fact_terms || req.factTypes || []).join(", "),
     (req.document_terms || []).join(", "),
-    req.required === false ? "opzionale" : "obbligatorio",
+    req.required === false ? "optional" : "required",
     req.suggestion || "",
   ].join(" | ")).join("\n");
   if (els.workflowVersionPanel) {
@@ -2416,6 +2432,15 @@ function currentThinkingStep(trace) {
 function friendlyThinkingTitle(title) {
   const raw = String(title || "").replace(/^Tool:\s*/i, "").trim();
   const labels = {
+    "risposta diretta": "Direct reply",
+    "Analisi fascicolo": "Matter analysis",
+    "Validazione fonti": "Source validation",
+    "Redazione vincolata": "Drafting from evidence",
+    "Pianificazione risposta": "Planning the answer",
+    "Correzione astensione": "Reviewing the decision to abstain",
+    "Adattamento operativo": "Preparing practical guidance",
+    "Completamento issue coperte": "Completing supported issues",
+    "Safety net contro astensione persistente": "Final evidence check",
     "Pianifico lavoro": "Understanding the request",
     "memoria agente": "Checking assistant memory",
     "ricerca legale": "Searching available sources",
@@ -2474,7 +2499,7 @@ async function streamAnswer(payload, placeholder) {
     throw new Error(streamError.message || "Streaming error.");
   }
   if (!result) {
-    throw new Error("Risposta streaming non ricevuta.");
+    throw new Error("No streamed response received.");
   }
   return result;
 }
@@ -2494,7 +2519,7 @@ function workflowRequirementsText(workflow) {
     req.label || req.id || "",
     (req.fact_terms || req.factTypes || []).join(", "),
     (req.document_terms || []).join(", "),
-    req.required === false ? "opzionale" : "obbligatorio",
+    req.required === false ? "optional" : "required",
     req.suggestion || "",
   ].join(" | ")).join("\n");
 }
@@ -2585,7 +2610,7 @@ async function completeOnboarding() {
 async function runPageSearch() {
   state.pageSearch.query = document.getElementById("pageSearchQuery")?.value.trim() || "";
   state.pageSearch.scope = document.getElementById("pageSearchScope")?.value || state.pageSearch.scope || "all";
-  state.pageSearch.status = "Cerco...";
+  state.pageSearch.status = "Searching...";
   renderDedicatedView("search");
   try {
     const query = new URLSearchParams({
@@ -2664,7 +2689,7 @@ async function runPageWorkflow() {
   const thesis = state.pageWorkflow.thesis || document.getElementById("pageWorkflowThesis")?.value.trim() || "general matter analysis";
   state.pageWorkflow.thesis = thesis;
   state.pageWorkflow.selectedId = document.getElementById("pageWorkflowSelect")?.value || state.pageWorkflow.selectedId;
-  state.pageWorkflow.output = "Esecuzione workflow...";
+  state.pageWorkflow.output = "Running workflow...";
   renderDedicatedView("workflows");
   try {
     const payload = await api("/api/workflows/run", {
@@ -2713,7 +2738,7 @@ async function createPageWorkflow() {
   renderWorkflowOptions(payload.workflow_packs || []);
   state.pageWorkflow.selectedId = payload.workflow.id;
   state.pageWorkflow.editingId = payload.workflow.id;
-  state.pageWorkflow.status = `Workflow creato: ${payload.workflow.label}`;
+  state.pageWorkflow.status = `Workflow created: ${payload.workflow.label}`;
   if (els.workflowPackSelect) els.workflowPackSelect.value = payload.workflow.id;
   renderDedicatedView("workflows");
 }
@@ -2731,7 +2756,7 @@ async function updatePageWorkflow() {
     renderWorkflowOptions(payload.workflow_packs || []);
     state.pageWorkflow.selectedId = payload.workflow.id;
     state.pageWorkflow.editingId = payload.workflow.id;
-    state.pageWorkflow.status = `Workflow aggiornato: ${payload.workflow.label}`;
+    state.pageWorkflow.status = `Workflow updated: ${payload.workflow.label}`;
   } catch (error) {
     state.pageWorkflow.status = error.message;
   }
@@ -2743,14 +2768,14 @@ async function duplicatePageWorkflow() {
   try {
     const payload = await api(`/api/workflows/${encodeURIComponent(workflowId)}/duplicate`, {
       method: "POST",
-      body: JSON.stringify({label: `${state.pageWorkflow.label || "Workflow"} copia`}),
+      body: JSON.stringify({label: `${state.pageWorkflow.label || "Workflow"} copy`}),
     });
     renderWorkflowOptions(payload.workflow_packs || []);
     state.pageWorkflow.selectedId = payload.workflow.id;
     state.pageWorkflow.editingId = payload.workflow.id;
     state.pageWorkflow.label = payload.workflow.label || "";
     state.pageWorkflow.requirements = workflowRequirementsText(payload.workflow);
-    state.pageWorkflow.status = `Workflow duplicato: ${payload.workflow.label}`;
+    state.pageWorkflow.status = `Workflow duplicated: ${payload.workflow.label}`;
   } catch (error) {
     state.pageWorkflow.status = error.message;
   }
@@ -2827,7 +2852,7 @@ async function assistantPageDraft() {
   state.pageDraft.status = "Preparing draft...";
   state.pageDraft.preview = "";
   state.pageDraft.previewTitle = "Draft preview";
-  state.pageDraft.previewMeta = "Generazione in corso...";
+  state.pageDraft.previewMeta = "Generating draft...";
   renderDedicatedView("drafts");
   try {
     const payload = await api(`/api/matters/${encodeURIComponent(state.activeMatterId)}/drafts/assistant`, {
@@ -2842,7 +2867,7 @@ async function assistantPageDraft() {
     if (draft.status === "needs_info") {
       state.pageDraft.selectedId = draft.template || state.pageDraft.selectedId;
       state.pageDraft.params = humanFieldsFromParams(draft.suggested_params || {}, draft.missing_params || []);
-      state.pageDraft.status = `Mi servono questi dati: ${(draft.missing_params || []).join(", ")}`;
+      state.pageDraft.status = `Missing fields: ${(draft.missing_params || []).join(", ")}`;
       state.pageDraft.preview = `${draft.title || "Draft"}\n\n${draft.reason || "Complete the missing fields under Manual entry."}`;
       state.pageDraft.previewTitle = draft.title || "Draft preview";
       state.pageDraft.previewMeta = "Additional data required to complete draft";
@@ -2853,7 +2878,7 @@ async function assistantPageDraft() {
       state.pageDraft.status = `Draft saved: ${payload.document.title}`;
       state.pageDraft.preview = draft.rendered || "";
       state.pageDraft.previewTitle = payload.document.title || draft.title || "Draft generated";
-      state.pageDraft.previewMeta = `Saved to matter · ${new Date().toLocaleString("it-IT")}`;
+      state.pageDraft.previewMeta = `Saved to matter · ${new Date().toLocaleString("en-GB")}`;
       await refreshMatterContext();
       await openMatterDocument(payload.document.id, {openPanel: false});
     } else {
@@ -2891,7 +2916,7 @@ async function previewPageDraft() {
     });
     state.pageDraft.preview = payload.rendered || "";
     state.pageDraft.previewTitle = payload.title || state.pageDraft.previewTitle || "Draft preview";
-    state.pageDraft.previewMeta = `Manual preview · ${new Date().toLocaleString("it-IT")}`;
+    state.pageDraft.previewMeta = `Manual preview · ${new Date().toLocaleString("en-GB")}`;
     state.pageDraft.status = "Preview updated.";
   } catch (error) {
     state.pageDraft.status = "Preview available for custom templates. For built-in templates, use Generate & save.";
@@ -2918,7 +2943,7 @@ async function copyDraftPreview() {
     }
     state.pageDraft.status = "Preview copied to clipboard.";
   } catch (error) {
-    state.pageDraft.status = `Copia non riuscita: ${error.message}`;
+    state.pageDraft.status = `Could not copy: ${error.message}`;
   }
   renderDedicatedView("drafts");
 }
@@ -2967,7 +2992,7 @@ async function savePageDraftTemplate() {
   });
   state.draftTemplates = payload.templates || [];
   if (els.draftTemplateSelect) {
-    els.draftTemplateSelect.innerHTML = state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · creato" : ""}</option>`).join("");
+    els.draftTemplateSelect.innerHTML = state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · custom" : ""}</option>`).join("");
     els.draftTemplateSelect.value = payload.template.id;
   }
   state.pageDraft.selectedId = payload.template.id;
@@ -2978,7 +3003,7 @@ async function savePageDraftTemplate() {
 async function runPageTool() {
   state.pageTool.selectedName = document.getElementById("pageToolSelect")?.value || state.pageTool.selectedName;
   state.pageTool.args = document.getElementById("pageToolArgs")?.value || state.pageTool.args || "";
-  state.pageTool.output = "Esecuzione tool...";
+  state.pageTool.output = "Running tool...";
   renderDedicatedView("tools");
   try {
     const payload = await api("/api/tools/call", {
@@ -3039,7 +3064,7 @@ async function refreshProviderModels({force = false} = {}) {
   const cacheKey = `${provider}|${baseUrl}`;
   if (!force && state.llmModelOptionsCacheKey[provider] === cacheKey && state.llmModelOptions[provider]?.length) return;
 
-  state.llmModelOptionsStatus[provider] = provider === "ollama" ? "Loading installed Ollama models…" : "Carico models available...";
+  state.llmModelOptionsStatus[provider] = provider === "ollama" ? "Loading installed Ollama models…" : "Loading available models...";
   const statusNode = document.getElementById("pageModelOptionsStatus");
   if (statusNode) statusNode.textContent = state.llmModelOptionsStatus[provider];
   try {
@@ -3124,7 +3149,7 @@ async function savePageSettings() {
 async function testPageSettings() {
   const next = readPageSettings();
   state.llmSettings = {...(state.llmSettings || {}), ...next};
-  state.pageSettings.status = "Test connessione...";
+  state.pageSettings.status = "Testing connection...";
   renderDedicatedView(state.currentView || "provider");
   try {
     const payload = await api("/api/settings/llm/test", {
@@ -3132,7 +3157,7 @@ async function testPageSettings() {
       body: JSON.stringify(next),
     });
     state.llmSettings = payload.settings;
-    state.pageSettings.status = `Test completato: ${payload.result?.message || payload.result?.status || "ok"}`;
+    state.pageSettings.status = `Test completed: ${payload.result?.message || payload.result?.status || "ok"}`;
   } catch (error) {
     state.pageSettings.status = error.message;
   }
@@ -3181,7 +3206,7 @@ function editPageMemory(memoryId) {
 async function deletePageMemory(memoryId) {
   if (!memoryId) return;
   const item = state.agentMemories.find((memory) => memory.id === memoryId);
-  if (item && !window.confirm(`Eliminare la memoria "${item.title}"?`)) return;
+  if (item && !window.confirm(`Delete the memory "${item.title}"?`)) return;
   const response = await api(`/api/agent-memory/${encodeURIComponent(memoryId)}`, {method: "DELETE"});
   state.agentMemories = response.memories || [];
   if (state.pageMemory.editingId === memoryId) clearPageMemoryForm();
@@ -3226,7 +3251,7 @@ async function importSourceBundle(bundleName) {
 
 async function setLocalPassword() {
   const password = document.getElementById("pageSecurityPassword")?.value || "";
-  state.pageSecurity.status = "Salvo password...";
+  state.pageSecurity.status = "Saving password...";
   renderDedicatedView("security");
   try {
     await api("/api/security/password", {
@@ -3234,7 +3259,7 @@ async function setLocalPassword() {
       body: JSON.stringify({password}),
     });
     await loadAuthStatus();
-    state.pageSecurity.status = "Password locale attivata.";
+    state.pageSecurity.status = "Local password enabled.";
   } catch (error) {
     state.pageSecurity.status = error.message;
   }
@@ -3366,7 +3391,7 @@ if (els.pageContent) {
     try {
       await handlePageAction(button.dataset.pageAction, button);
     } catch (error) {
-      appendMessage("assistant", error.message, "errore");
+      appendMessage("assistant", error.message, "error");
     }
   });
   els.pageContent.addEventListener("input", (event) => {
@@ -3520,7 +3545,7 @@ if (els.createWorkflowButton) {
       els.workflowCreateStatus.textContent = "Enter a name and at least one requirement.";
       return;
     }
-    els.workflowCreateStatus.textContent = "Creo workflow...";
+    els.workflowCreateStatus.textContent = "Creating workflow...";
     try {
       const payload = await api("/api/workflows", {
         method: "POST",
@@ -3532,7 +3557,7 @@ if (els.createWorkflowButton) {
       });
       renderWorkflowOptions(payload.workflow_packs || []);
       els.workflowPackSelect.value = payload.workflow.id;
-      els.workflowCreateStatus.textContent = `Workflow creato: ${payload.workflow.label}`;
+      els.workflowCreateStatus.textContent = `Workflow created: ${payload.workflow.label}`;
     } catch (error) {
       els.workflowCreateStatus.textContent = error.message;
     }
@@ -3573,7 +3598,7 @@ if (els.updateWorkflowButton) {
       els.workflowPackSelect.value = payload.workflow.id;
       state.editingWorkflowId = payload.workflow.id;
       fillWorkflowBuilder(payload.workflow, payload.versions || []);
-      els.workflowCreateStatus.textContent = `Workflow aggiornato: ${payload.workflow.label}`;
+      els.workflowCreateStatus.textContent = `Workflow updated: ${payload.workflow.label}`;
     } catch (error) {
       els.workflowCreateStatus.textContent = error.message;
     }
@@ -3586,13 +3611,13 @@ if (els.duplicateWorkflowButton) {
     try {
       const payload = await api(`/api/workflows/${encodeURIComponent(workflowId)}/duplicate`, {
         method: "POST",
-        body: JSON.stringify({label: `${els.workflowPackSelect.options[els.workflowPackSelect.selectedIndex]?.text || "Workflow"} copia`}),
+        body: JSON.stringify({label: `${els.workflowPackSelect.options[els.workflowPackSelect.selectedIndex]?.text || "Workflow"} copy`}),
       });
       renderWorkflowOptions(payload.workflow_packs || []);
       els.workflowPackSelect.value = payload.workflow.id;
       state.editingWorkflowId = payload.workflow.id;
       fillWorkflowBuilder(payload.workflow, []);
-      els.workflowCreateStatus.textContent = `Workflow duplicato: ${payload.workflow.label}`;
+      els.workflowCreateStatus.textContent = `Workflow duplicated: ${payload.workflow.label}`;
     } catch (error) {
       els.workflowCreateStatus.textContent = error.message;
     }
@@ -3721,7 +3746,7 @@ if (els.saveDraftTemplateButton) {
       }),
     });
     state.draftTemplates = payload.templates || [];
-    els.draftTemplateSelect.innerHTML = state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · creato" : ""}</option>`).join("");
+    els.draftTemplateSelect.innerHTML = state.draftTemplates.map((template) => `<option value="${escapeHtml(template.id || template.name)}">${escapeHtml(template.title || template.name)}${template.source === "sqlite" ? " · custom" : ""}</option>`).join("");
     els.draftTemplateSelect.value = payload.template.id;
     els.draftStatus.textContent = `Template saved: ${payload.template.title}`;
   });
@@ -3740,7 +3765,7 @@ if (els.draftTemplateSelect) {
 
 if (els.runToolButton) {
   els.runToolButton.addEventListener("click", async () => {
-    els.toolOutput.textContent = "Esecuzione tool...";
+    els.toolOutput.textContent = "Running tool...";
     try {
       const payload = await api("/api/tools/call", {
         method: "POST",
@@ -3807,7 +3832,7 @@ if (els.pdfPageInput) {
 if (els.ocrDocumentButton) {
   els.ocrDocumentButton.addEventListener("click", async () => {
     if (!state.activeDocumentId) return;
-    els.documentPreviewContent.textContent = "OCR in corso...";
+    els.documentPreviewContent.textContent = "Running OCR...";
     const payload = await api(`/api/matter-documents/${encodeURIComponent(state.activeDocumentId)}/ocr`, {
       method: "POST",
       body: JSON.stringify({apply: true}),
@@ -3882,17 +3907,17 @@ els.chatForm.addEventListener("submit", async (event) => {
     }, placeholder);
     removePlaceholder(placeholder);
     renderResult(result);
-    await persistChatMessage("assistant", result.answer || result.reason || "Risposta completata.", {
+    await persistChatMessage("assistant", result.answer || result.reason || "Response complete.", {
       status: result.status || "",
       citations: (result.citations || []).length,
-      label: "risposta",
+      label: "answer",
     });
     await maybeCreateArtifactFromChat(question, result);
     await refreshMatterContext();
   } catch (error) {
     removePlaceholder(placeholder);
-    appendMessage("assistant", error.message, "errore");
-    await persistChatMessage("assistant", error.message, {label: "errore"});
+    appendMessage("assistant", error.message, "error");
+    await persistChatMessage("assistant", error.message, {label: "error"});
   } finally {
     els.sendButton.disabled = false;
   }
@@ -3906,8 +3931,8 @@ function appendThinkingPlaceholder() {
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
           <div class="text-sm font-medium text-ink">Judicex is working</div>
-          <div data-thinking-title class="mt-1 text-xs font-medium text-gray-600">Capisco cosa serve</div>
-          <div data-thinking-detail class="mt-0.5 text-xs leading-5 text-gray-500">Leggo la richiesta e preparo i passaggi utili.</div>
+          <div data-thinking-title class="mt-1 text-xs font-medium text-gray-600">Understanding the request</div>
+          <div data-thinking-detail class="mt-0.5 text-xs leading-5 text-gray-500">Reading your request and planning the next steps.</div>
         </div>
         <span class="inline-flex items-center gap-1">
           <span class="thinking-dot"></span>
@@ -3954,29 +3979,29 @@ els.analyzeButton.addEventListener("click", async () => {
       els.workflowPanel.innerHTML = `<div class="rounded-md border border-line bg-gray-50 p-2 text-xs leading-5">${nl2br(analysisToText(analysis))}</div>`;
     }
   } catch (error) {
-    appendMessage("assistant", error.message, "errore");
+    appendMessage("assistant", error.message, "error");
   }
 });
 
 function analysisToText(analysis) {
   const lines = [
     `Matter analysis: ${analysis.profile?.label || "profile"}.`,
-    `Stato: ${analysis.status} (${analysis.readiness_score}%).`,
+    `Status: ${analysis.status} (${analysis.readiness_score}%).`,
   ];
   if (analysis.present_requirements?.length) {
-    lines.push("Elementi presenti:");
+    lines.push("Requirements met:");
     analysis.present_requirements.forEach((item) => lines.push(`- ${item.label}`));
   }
   if (analysis.partial_requirements?.length) {
-    lines.push("Elementi parziali:");
+    lines.push("Partially met requirements:");
     analysis.partial_requirements.forEach((item) => lines.push(`- ${item.label}`));
   }
   if (analysis.missing_requirements?.length) {
-    lines.push("Elementi mancanti:");
+    lines.push("Missing requirements:");
     analysis.missing_requirements.forEach((item) => lines.push(`- ${item.label}: ${item.suggestion}`));
   }
   if (analysis.next_actions?.length) {
-    lines.push("Prossime azioni:");
+    lines.push("Next steps:");
     analysis.next_actions.forEach((item) => lines.push(`- ${item}`));
   }
   return lines.join("\n");
