@@ -1,15 +1,15 @@
 /* Short, interruptible transitions for the existing Flask workspace. */
-:root { --motion-fast:140ms; --motion-normal:220ms; --motion-ease:cubic-bezier(.22,1,.36,1); }
+:root { --motion-fast:200ms; --motion-normal:300ms; --motion-ease:cubic-bezier(.215,.61,.355,1); }
 body button, body a.nav-row, .theme-option-content {
   transition:background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast), scale var(--motion-fast) var(--motion-ease);
 }
 body button:active:not(:disabled) { scale:.98; }
-.theme-option:hover .theme-option-content { translate:0 -2px; }
+@media (hover:hover) and (pointer:fine) { .theme-option:hover .theme-option-content { translate:0 -2px; } }
 .theme-option-content { transition:translate var(--motion-fast), background-color var(--motion-fast), outline-color var(--motion-fast); }
 .theme-option input:checked + .theme-option-content .theme-swatches span { animation:swatch-select 240ms var(--motion-ease); }
 body input, body textarea, body select { transition:border-color var(--motion-fast), background-color var(--motion-fast), color var(--motion-fast); }
 .nav-row svg { transition:translate var(--motion-fast) var(--motion-ease); }
-.nav-row:hover svg { translate:2px 0; }
+@media (hover:hover) and (pointer:fine) { .nav-row:hover svg { translate:2px 0; } }
 #workspacePanel:not(.hidden), #artifactPanel:not(.hidden) { animation:panel-enter 240ms var(--motion-ease); }
 #chatDeleteModal:not(.hidden) > div { animation:dialog-enter 180ms var(--motion-ease); }
 #dropZone { transition:border-color var(--motion-fast), background-color var(--motion-fast); }
@@ -19,4 +19,28 @@ body input, body textarea, body select { transition:border-color var(--motion-fa
 @media (prefers-reduced-motion:reduce) {
   *, *::before, *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
   body button:active:not(:disabled), .theme-option:hover .theme-option-content, .nav-row:hover svg { scale:1; translate:0 0; }
+}
+
+/* Animate UI tween tokens: sheet 400ms / soft, dismiss 200ms / away.
+   CSS discrete transitions preserve existing display/class-based controls. */
+@supports (transition-behavior:allow-discrete) {
+  #workspacePanel, #artifactPanel, #chatDeleteModal {
+    animation:none!important; opacity:1; translate:none;
+    transition:opacity 400ms cubic-bezier(.215,.61,.355,1), translate 400ms cubic-bezier(.215,.61,.355,1), display 400ms allow-discrete;
+  }
+  #chatDeleteModal:not(.hidden) > div { animation:none; }
+  #workspacePanel.hidden, #artifactPanel.hidden, #chatDeleteModal.hidden {
+    opacity:0; translate:0 8px; pointer-events:none;
+    transition:opacity 200ms cubic-bezier(.33,.17,.67,.5), translate 200ms cubic-bezier(.33,.17,.67,.5), display 200ms allow-discrete;
+  }
+  @starting-style {
+    #workspacePanel:not(.hidden), #artifactPanel:not(.hidden), #chatDeleteModal:not(.hidden) { opacity:0; translate:0 8px; }
+  }
+}
+/* Palette changes interpolate without hiding content or delaying input. */
+body, body #mainShell, body .sidebar, body #mainShell > header, body .bg-white, body .bg-panel {
+  transition:background-color 300ms ease, color 300ms ease, border-color 300ms ease;
+}
+@media (prefers-reduced-motion:reduce) {
+  #workspacePanel, #artifactPanel, #chatDeleteModal { translate:none!important; }
 }
