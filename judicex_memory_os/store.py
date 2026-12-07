@@ -1821,6 +1821,21 @@ class LegalMemoryStore:
             raise RuntimeError(f"chat message was not stored: {message_id}")
         return self._chat_message_row_to_dict(row)
 
+    def list_chat_messages_page(self, session_id: str, *, limit: int = 50, before: str = "") -> dict[str, Any]:
+        limit = max(1, min(int(limit), 100))
+        params: list[Any] = [session_id]
+        where = "session_id = ?"
+        if before:
+            cursor = self.conn.execute("SELECT rowid FROM chat_messages WHERE id = ? AND session_id = ?", (before, session_id)).fetchone()
+            if cursor is None:
+                raise ValueError("Invalid message cursor.")
+            where += " AND rowid < ?"
+            params.append(cursor[0])
+        rows = self.conn.execute(f"SELECT * FROM chat_messages WHERE {where} ORDER BY rowid DESC LIMIT ?", (*params, limit + 1)).fetchall()
+        has_more = len(rows) > limit
+        messages = [self._chat_message_row_to_dict(row) for row in reversed(rows[:limit])]
+        return {"messages": messages, "next_cursor": messages[0]["id"] if has_more else None}
+
     def list_chat_messages(self, session_id: str, *, top_k: int = 500) -> list[dict[str, Any]]:
         top_k = self._normalize_limit(top_k, max_value=500)
         rows = self.conn.execute(

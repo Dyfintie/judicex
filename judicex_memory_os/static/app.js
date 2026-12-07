@@ -522,6 +522,7 @@ function renderChatSession(session, options = {}) {
   (session.messages || []).forEach((message) => {
     appendMessage(message.role, message.content, message.metadata?.label || "");
   });
+  renderOlderMessagesControl(session);
   state.recentUserTurns = (session.messages || [])
     .filter((message) => message.role === "user")
     .map((message) => message.content)
@@ -554,6 +555,36 @@ function setChatNotice(text) {
     node.className = 'mb-3 text-sm text-gray-600'; els.messageList.before(node);
   }
   node.textContent = text;
+}
+
+let olderMessagesObserver;
+function renderOlderMessagesControl(session) {
+  olderMessagesObserver?.disconnect();
+  if (!session.next_cursor) return;
+  const button = document.createElement('button'); button.type = 'button';
+  button.className = 'mb-4 text-sm underline'; button.textContent = 'Load older messages';
+  let loading = false;
+  button.onclick = async () => {
+    if (loading || state.sendingChat) return;
+    loading = true; button.disabled = true;
+    const version = chatLoadVersion;
+    const height = document.documentElement.scrollHeight;
+    const top = window.scrollY;
+    try {
+      const page = await api(`/api/chat-sessions/${encodeURIComponent(session.id)}/messages?before=${encodeURIComponent(session.next_cursor)}`);
+      if (version !== chatLoadVersion || state.activeChatSessionId !== session.id) return;
+      const updated = {...session, messages:[...page.messages, ...session.messages], next_cursor:page.next_cursor};
+      cacheChat(updated); renderChatSession(updated, {navigate:false});
+      window.scrollTo(0, top + document.documentElement.scrollHeight - height);
+    } catch (error) { button.textContent = 'Could not load older messages — retry'; }
+    finally { loading = false; button.disabled = false; }
+  };
+  els.messageList.prepend(button);
+  // Scroll-triggered loading supplements the keyboard-accessible button.
+  olderMessagesObserver = new IntersectionObserver(entries => {
+    if (entries.some(entry => entry.isIntersecting) && window.scrollY > 0) button.click();
+  });
+  olderMessagesObserver.observe(button);
 }
 
 async function deleteChatSession(sessionId) {

@@ -215,10 +215,22 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     @app.get("/api/chat-sessions/<path:session_id>")
     def api_get_chat_session(session_id: str):
         with store() as memory:
-            session = memory.get_chat_session(session_id, full=True)
+            session = memory.get_chat_session(session_id)
             if session is None:
                 return _error(f"Chat not found: {session_id}", status=404)
+            session.update(memory.list_chat_messages_page(session_id))
             return jsonify({"session": session})
+
+    @app.get("/api/chat-sessions/<path:session_id>/messages")
+    def api_get_chat_messages(session_id: str):
+        with store() as memory:
+            if memory.get_chat_session(session_id) is None:
+                return _error("Chat not found.", status=404)
+            try:
+                page = memory.list_chat_messages_page(session_id, limit=int(request.args.get("limit", 50)), before=request.args.get("before", ""))
+            except ValueError as exc:
+                return _error(str(exc), status=400)
+            return jsonify(page)
 
     @app.patch("/api/chat-sessions/<path:session_id>")
     def api_update_chat_session(session_id: str):
