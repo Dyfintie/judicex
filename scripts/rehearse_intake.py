@@ -103,6 +103,7 @@ def rehearse(base_url, *, restart_app, sample=None, headed=False):
         expect(client.get_by_role("button", name="Share file with lawyer")).to_be_disabled()
 
         client.goto(invite)
+        expect(client.locator("#file")).to_be_enabled()
         client.locator(".manual-statement summary").click()
         supply_microphone_audio(client, sample)
         expect(client.get_by_role("button", name="Share statement")).to_be_disabled()

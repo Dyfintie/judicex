@@ -1630,4 +1630,8 @@ if (lawyer) {
   byId("file").disabled = true;
   byId("consent").disabled = true;
   status("Open the consultation link sent by your lawyer.");
+  window.addEventListener("hashchange", () => {
+    const invitation = new URLSearchParams(location.hash.slice(1));
+    if (invitation.get("room") && invitation.get("key")) location.reload();
+  });
 }
