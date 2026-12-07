@@ -1773,6 +1773,7 @@ class LegalMemoryStore:
         content: str,
         *,
         metadata: dict[str, Any] | None = None,
+        client_message_id: str = "",
     ) -> dict[str, Any]:
         session = self.get_chat_session(session_id)
         if session is None:
@@ -1785,9 +1786,13 @@ class LegalMemoryStore:
             raise ValueError("Messaggio vuoto.")
         now = self._now()
         message_id = f"msg:{sha256_text(f'{session_id}:{clean_role}:{clean_content}:{now}')[:22]}"
+        if client_message_id:
+            if len(client_message_id) > 128:
+                raise ValueError("Message ID is too long.")
+            message_id = "msg:" + sha256_text(session_id + ":" + client_message_id)
         self.conn.execute(
             """
-            INSERT INTO chat_messages (
+            INSERT OR IGNORE INTO chat_messages (
                 id, session_id, role, content, metadata_json, created_at
             ) VALUES (?, ?, ?, ?, ?, ?)
             """,
@@ -1800,6 +1805,9 @@ class LegalMemoryStore:
                 now,
             ),
         )
+        existing = self.conn.execute("SELECT * FROM chat_messages WHERE id = ?", (message_id,)).fetchone()
+        if existing["role"] != clean_role or existing["content"] != clean_content:
+            raise ValueError("Message ID was already used for different content.")
         next_title = session["title"]
         if clean_role == "user" and next_title.strip().lower() in {"", "nuova chat"}:
             next_title = re.sub(r"\s+", " ", clean_content)[:70] or "Nuova chat"

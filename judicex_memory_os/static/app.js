@@ -499,7 +499,8 @@ async function ensureChatSession(seedTitle = "") {
     return state.activeChatSessionId;
   }
   const title = seedTitle ? seedTitle.replace(/\s+/g, " ").slice(0, 70) : "New chat";
-  const session = await createChatSession({title, select: true});
+  const session = await createChatSession({title, select: !state.sendingChat});
+  state.activeChatSessionId = session.id;
   return session.id;
 }
 
@@ -531,7 +532,7 @@ function renderChatSession(session, options = {}) {
   }
 }
 async function loadChatSession(sessionId, options = {}) {
-  if (!sessionId || state.sendingChat) return;
+  if (!sessionId || state.sendingChat || pendingChatTurn) return;
   const version = ++chatLoadVersion;
   const cached = chatCache.get(sessionId);
   if (cached) { cacheChat(cached); renderChatSession(cached, options); }
@@ -556,7 +557,7 @@ function setChatNotice(text) {
 }
 
 async function deleteChatSession(sessionId) {
-  if (!sessionId) return;
+  if (!sessionId || state.sendingChat || pendingChatTurn) return;
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`, {method: "DELETE"});
   state.chatSessions = payload.sessions || [];
   if (state.activeChatSessionId === sessionId) {
@@ -570,11 +571,11 @@ async function deleteChatSession(sessionId) {
   renderChatSessions();
 }
 
-async function persistChatMessage(role, content, metadata = {}) {
-  const sessionId = await ensureChatSession(role === "user" ? content : "");
+async function persistChatMessage(role, content, metadata = {}, sessionId = state.activeChatSessionId, clientMessageId = crypto.randomUUID()) {
+  if (!sessionId) throw new Error("Choose a chat before saving a message.");
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: "POST",
-    body: JSON.stringify({role, content, metadata}),
+    body: JSON.stringify({role, content, metadata, client_message_id: clientMessageId}),
   });
   state.chatSessions = payload.sessions || [];
   renderChatSessions();
@@ -3417,6 +3418,7 @@ if (els.pageBackButton) {
 
 if (els.newChatBtn) {
   els.newChatBtn.addEventListener("click", async () => {
+    if (state.sendingChat || pendingChatTurn) return;
     await createChatSession({title: "New chat", select: true});
     navigateView("chat");
     if (els.questionInput) {
@@ -3933,42 +3935,55 @@ if (els.compareCurrentButton) {
   });
 }
 
-els.chatForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const question = els.questionInput.value.trim();
-  if (!question) return;
-  await ensureChatSession(question);
-  els.questionInput.value = "";
-  resetQuestionInputHeight();
-  appendMessage("user", question);
-  await persistChatMessage("user", question);
-  state.recentUserTurns.push(question);
-  state.recentUserTurns = state.recentUserTurns.slice(-6);
+let pendingChatTurn = null;
+async function sendChatTurn(turn) {
+  if (state.sendingChat) return;
+  state.sendingChat = true;
+  ++chatLoadVersion;
   els.sendButton.disabled = true;
-  const placeholder = appendThinkingPlaceholder();
+  setChatNotice('Sending…');
+  let placeholder;
   try {
-    const result = await streamAnswer({
-      question,
-      area: els.areaInput.value.trim(),
-      matter_id: state.activeMatterId,
-      recent_user_turns: state.recentUserTurns.slice(0, -1),
-    }, placeholder);
-    removePlaceholder(placeholder);
-    renderResult(result);
-    await persistChatMessage("assistant", result.answer || result.reason || "Risposta completata.", {
-      status: result.status || "",
-      citations: (result.citations || []).length,
-      label: "risposta",
-    });
-    await maybeCreateArtifactFromChat(question, result);
-    await refreshMatterContext();
+    turn.sessionId ||= await ensureChatSession(turn.question);
+    if (!turn.saved) {
+      await persistChatMessage('user', turn.question, {}, turn.sessionId, turn.id + ':user');
+      turn.saved = true;
+      state.recentUserTurns.push(turn.question);
+      state.recentUserTurns = state.recentUserTurns.slice(-6);
+    }
+    if (!turn.result) {
+      placeholder = appendThinkingPlaceholder();
+      turn.result = await streamAnswer({question:turn.question, area:turn.area, matter_id:turn.matterId, recent_user_turns:turn.history}, placeholder);
+      removePlaceholder(placeholder);
+      renderResult(turn.result);
+    }
+    await persistChatMessage('assistant', turn.result.answer || turn.result.reason || 'Response completed.',
+      {status:turn.result.status || '', label:'response'}, turn.sessionId, turn.id + ':assistant');
+    pendingChatTurn = null;
+    setChatNotice('');
+    // Auxiliary workspace updates must never cause the answer to be sent twice.
+    try { await maybeCreateArtifactFromChat(turn.question, turn.result); await refreshMatterContext(); }
+    catch (error) { setChatNotice('Reply saved. Workspace refresh failed: ' + error.message); }
   } catch (error) {
     removePlaceholder(placeholder);
-    appendMessage("assistant", error.message, "errore");
-    await persistChatMessage("assistant", error.message, {label: "errore"});
-  } finally {
-    els.sendButton.disabled = false;
-  }
+    setChatNotice('Send failed: ' + error.message + ' ');
+    const notice = document.getElementById('chatNotice');
+    const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
+    retry.className = 'underline px-2'; retry.onclick = () => sendChatTurn(turn); notice.append(retry);
+    const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.textContent = 'Dismiss';
+    dismiss.className = 'underline px-2'; dismiss.onclick = () => { pendingChatTurn = null; setChatNotice(''); }; notice.append(dismiss);
+  } finally { state.sendingChat = false; els.sendButton.disabled = false; }
+}
+els.chatForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (state.sendingChat || pendingChatTurn) return;
+  const question = els.questionInput.value.trim();
+  if (!question) return;
+  pendingChatTurn = {id:crypto.randomUUID(), question, sessionId:state.activeChatSessionId,
+    matterId:state.activeMatterId, area:els.areaInput.value.trim(), history:[...state.recentUserTurns]};
+  els.questionInput.value = ''; resetQuestionInputHeight();
+  appendMessage('user', question);
+  await sendChatTurn(pendingChatTurn);
 });
 
 function appendThinkingPlaceholder() {

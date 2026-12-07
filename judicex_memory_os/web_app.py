@@ -258,6 +258,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
                     session_id,
                     role,
                     content,
+                    client_message_id=str(payload.get("client_message_id", "")),
                     metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,
                 )
             except ValueError as exc:
