@@ -300,6 +300,7 @@
         }
       }
     </style>
+    <link rel="stylesheet" href="{{ url_for('static', filename='workspace-motion.css', v='1') }}">
   </head>
   <body class="min-h-screen bg-page text-ink antialiased" data-theme="classic">
     <div id="app"
@@ -769,6 +770,7 @@
       })();
     </script>
 
+    <script src="{{ url_for('static', filename='workspace-motion.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='app.js', v='theme-selector-4') }}"></script>
   </body>
 </html>
