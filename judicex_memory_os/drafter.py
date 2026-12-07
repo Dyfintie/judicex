@@ -108,7 +108,7 @@ def draft_atto(
             "status": "blocked",
             "template": template["name"],
             "as_of_date": as_of_date,
-            "reason": "uno o più articoli richiesti non sono disponibili o non vigenti alla data",
+            "reason": "One or more required articles are unavailable or not in force on the selected date.",
             "blocked_articles": blocked,
             "article_status": article_lookup,
             "rendered": "",
@@ -173,17 +173,17 @@ def _resolve_articles(
                 "document_id": "",
                 "title": "",
                 "source_ref": "",
-                "note": "non presente nel corpus locale; eseguire sync-bundle",
+                "note": "Missing from the local collection. Run sync-bundle.",
             }
             continue
         report = store.shepardize(doc["id"], as_of_date)
         note = ""
         if report["status"] == "abrogato":
-            note = "norma abrogata alla data del fatto"
+            note = "Provision repealed as of the relevant date"
         elif report["status"] == "non_vigente_per_data":
-            note = "versione fuori vigenza alla data del fatto"
+            note = "Version not in force on the relevant date"
         elif report.get("modifications"):
-            note = "norma modificata; verificare versione applicabile"
+            note = "Provision amended. Check which version applies."
         out[article_token] = {
             "article": article_token,
             "status": report["status"] if report["status"] in {"abrogato"} else (
@@ -261,14 +261,14 @@ def _render_text(
             entry = article_lookup.get(article)
             if entry is None or entry["status"] != "ok":
                 raise DraftingError(
-                    f"placeholder {{{token}}} riferisce un articolo non disponibile/vigente: {article}"
+                    f"placeholder {{{token}}} references an article that is unavailable or not in force: {article}"
                 )
             return f"art. {entry['article']} {entry['title']}"
         if token in params:
             return str(params[token])
         if token.lower() in params:
             return str(params[token.lower()])
-        raise DraftingError(f"placeholder non risolto: {{{token}}}")
+        raise DraftingError(f"Unresolved placeholder: {{{token}}}")
 
     return _PLACEHOLDER_PATTERN.sub(_replace, template_text)
 
@@ -289,7 +289,7 @@ def _join_sections(
         out.append(section["body"].strip())
         out.append("")
     if citations:
-        out.append("CITAZIONI NORMATIVE")
+        out.append("STATUTORY CITATIONS")
         for citation in citations:
             status_marker = "" if citation["status"] == "ok" else f" [{citation['status']}]"
             note = f" — {citation['note']}" if citation.get("note") else ""
