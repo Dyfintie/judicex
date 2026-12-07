@@ -77,3 +77,28 @@ def register_features(bp, store_factory):
                     source(store,matter_id,source_id)
                 save(store,matter_id,'evidence',dict(claim=claim,relation=relation,document_id=source_id,quote=quote))
             return jsonify(items=records(store,matter_id,'evidence'),facts=[dict(r) for r in store.conn.execute('SELECT id,text,document_id,source_quote FROM matter_facts WHERE matter_id=?',(matter_id,))],documents=[dict(r) for r in store.conn.execute('SELECT id,title FROM matter_documents WHERE matter_id=?',(matter_id,))])
+
+    @bp.route('/api/matter-review/<matter_id>/citations', methods=['GET','POST'])
+    def citations(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            if request.method=='POST':
+                data=payload(); source_id=field(data,'source_id',300)
+                doc=store.conn.execute('SELECT id,title,content,source_ref FROM documents WHERE id=?',(source_id,)).fetchone()
+                if doc is None:
+                    raise BadRequest('Choose an imported legal source.')
+                quote=field(data,'quote'); rationale=field(data,'rationale'); draft_id=field(data,'draft_id',300,False)
+                if quote not in doc['content']:
+                    raise BadRequest('Quote must match the legal source.')
+                if draft_id and not store.conn.execute('SELECT id FROM generated_artifacts WHERE id=? AND matter_id=?',(draft_id,matter_id)).fetchone():
+                    raise BadRequest('Draft must belong to this matter.')
+                save(store,matter_id,'citation',dict(source_id=source_id,quote=quote,rationale=rationale,draft_id=draft_id,source_title=doc['title'],source_ref=doc['source_ref']))
+            return jsonify(items=records(store,matter_id,'citation'),sources=[dict(r) for r in store.conn.execute('SELECT id,title FROM documents ORDER BY title LIMIT 200')],drafts=store.list_generated_artifacts(matter_id=matter_id))
+
+    @bp.get('/api/matter-review/<matter_id>/legal-sources/<source_id>')
+    def legal_source(matter_id,source_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            row=store.conn.execute('SELECT id,title,content,source_ref FROM documents WHERE id=?',(source_id,)).fetchone()
+            if row is None: raise NotFound('Legal source not found.')
+            return jsonify(dict(row))
