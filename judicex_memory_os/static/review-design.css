@@ -1,0 +1,36 @@
+@font-face{font-family:Newsreader;src:url('vendor/fonts/newsreader.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'Plex Sans';src:url('vendor/fonts/plex-sans.woff2') format('woff2');font-weight:400;font-display:swap}
+*{box-sizing:border-box}
+body{--desk-accent:#ac3828;--desk-paper:var(--theme-panel);font-family:'Plex Sans',sans-serif;margin:0;line-height:1.55;background-image:radial-gradient(var(--theme-line) .6px,transparent .6px)!important;background-size:8px 8px!important}
+body[data-theme=classic]{--theme-page:#f3f0e8;--theme-panel:#fcfaf5;--theme-sidebar:#eae6db;--theme-line:#cec9bc;--theme-text:#242b27;--theme-ink:#242b27;--theme-muted:#5c625c}
+body:is([data-theme=midnight],[data-theme=dracula],[data-theme=business]){--desk-accent:#ffa58e}
+main{max-width:1440px;margin:auto;padding:24px 48px 80px}
+a{color:inherit;text-underline-offset:4px}
+.review-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--theme-ink);padding-bottom:18px;gap:20px}
+.brand{font:32px Newsreader,serif;text-decoration:none}.brand span{font:12px 'Plex Sans',sans-serif;color:var(--theme-muted)}
+.edition,.eyebrow,.matter-picker{font-size:11px;letter-spacing:.14em;font-weight:600}.edition{color:var(--desk-accent)}
+.review-title{display:flex;justify-content:space-between;gap:32px;align-items:center;padding:40px 0 30px}
+.eyebrow{color:var(--theme-muted);text-transform:uppercase;margin:0 0 12px}
+h1,h2,h3,h4{font-family:Newsreader,serif;font-weight:400;line-height:1.1}h1{font-size:clamp(42px,5vw,76px);letter-spacing:-.04em;margin:0}.title-period{color:var(--desk-accent)}h2{font-size:36px;margin:0 0 18px}h3{font-size:25px;margin:0 0 14px}h4{font-size:22px}
+.matter-picker{max-width:360px;width:38%;color:var(--theme-muted)}.matter-picker select{margin-top:10px;letter-spacing:0;font-size:14px}
+.review-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:40px;border-top:1px solid var(--theme-line);padding-top:28px}
+#reviewNav{display:flex;flex-direction:column;align-self:start;position:sticky;top:24px;counter-reset:tools;padding-right:20px;border-right:1px solid var(--theme-line)}
+button,input,select,textarea{font:inherit;border-radius:2px;border:1px solid var(--theme-line);padding:11px 13px;color:var(--theme-text);background:var(--desk-paper)}
+button{cursor:pointer;min-height:42px;margin:4px 8px 4px 0}button:disabled{opacity:.5;cursor:wait}
+#reviewNav button{counter-increment:tools;display:flex;align-items:baseline;gap:13px;border:0;border-bottom:1px solid var(--theme-line);background:transparent;margin:0;padding:15px 8px;text-align:left;font-size:13px;width:100%}
+#reviewNav button::before{content:counter(tools,decimal-leading-zero);font-size:10px;font-variant-numeric:tabular-nums;color:var(--theme-muted)}
+#reviewNav button[aria-pressed=true]{background:var(--theme-ink)!important;color:var(--theme-on-ink)!important;border-left:3px solid var(--desk-accent)}#reviewNav button[aria-pressed=true]::before{color:inherit}
+#timelineView,#featureView{min-width:0}p{white-space:pre-wrap}#featureView>div>p:first-of-type{max-width:70ch;color:var(--theme-muted);margin-bottom:28px}
+form{background:var(--desk-paper);padding:26px 30px;margin:20px 0 36px;border-top:3px solid var(--desk-accent);border-bottom:1px solid var(--theme-line)}
+label{display:block;font-size:12px;font-weight:600;margin:16px 0;color:var(--theme-muted)}input,select,textarea{display:block;width:100%;margin-top:7px;font-weight:400;color:var(--theme-text);font-size:15px}textarea{min-height:112px;resize:vertical}input[type=checkbox]{display:inline-block;width:auto!important;margin-right:10px}
+form>button:first-of-type{background:var(--theme-ink)!important;color:var(--theme-on-ink)!important;border-color:var(--theme-ink)}
+article{padding:26px 0;margin:0;border-bottom:1px solid var(--theme-line);overflow-wrap:anywhere}article form{margin-bottom:0}blockquote{margin:20px 0;border-left:2px solid var(--desk-accent);padding:0 0 0 20px;font:22px/1.4 Newsreader,serif;max-width:65ch}
+.review-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px}.review-grid article{padding:24px;background:var(--desk-paper);border-top:1px solid var(--theme-line);border-bottom:1px solid var(--theme-line)}
+#events{border-left:1px solid var(--theme-line);padding-left:24px;margin:24px 0 40px}#events article{position:relative}#events article::before{content:'';position:absolute;width:7px;height:7px;background:var(--desk-accent);left:-28px;top:33px}
+#status:empty{display:none}#status:not(:empty){border-left:3px solid var(--desk-accent);background:var(--desk-paper);padding:12px 18px}
+dialog{width:min(850px,90vw);max-height:85vh;border:1px solid var(--theme-line);border-top:4px solid var(--desk-accent);background:var(--desk-paper);color:var(--theme-text);padding:28px}dialog::backdrop{background:#111a}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:15px/1.7 'Plex Sans',sans-serif}audio{max-width:100%}ins,del{display:block;color:#242b27;padding:4px}ins{background:#d9eadb}del{background:#f3d9d1}
+:focus-visible{outline:2px solid var(--desk-accent)!important;outline-offset:4px!important}
+@media(hover:hover){button{transition:background-color .15s,color .15s}#reviewNav button:hover{background:var(--theme-hover)}}
+@media(prefers-reduced-motion:no-preference){.review-header,.review-title,.review-layout{animation:desk-arrive .45s cubic-bezier(.2,.65,.3,1) both}.review-title{animation-delay:60ms}.review-layout{animation-delay:120ms}@keyframes desk-arrive{from{opacity:0;translate:0 9px}to{opacity:1;translate:0 0}}}
+@media(max-width:900px){main{padding:22px}.review-layout{grid-template-columns:160px minmax(0,1fr);gap:24px}.review-grid{grid-template-columns:1fr}.review-title{gap:20px}h2{font-size:30px}}
+@media(max-width:600px){main{padding:16px}.review-title{display:block;padding:30px 0}.matter-picker{display:block;width:100%;max-width:none;margin-top:24px}.edition{font-size:9px}.review-layout{display:block;padding-top:10px}#reviewNav{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-right:0;padding:0;margin-bottom:28px}#reviewNav button{font-size:12px;padding:12px 8px;gap:8px}form{padding:20px 16px}h2{font-size:30px}.brand{font-size:27px}article{padding:22px 0}}
