@@ -402,10 +402,17 @@ function afterDedicatedRender(view) {
   }
 }
 
+let chatViewVersion = 0;
+
+function visibleChatSessions(sessions = []) {
+  return sessions.filter((session) => session.message_count > 0 ||
+    !["", "new chat", "nuova chat"].includes((session.title || "").trim().toLowerCase()));
+}
+
 async function loadChatSessions() {
   if (!els.chatSessionList) return;
   const payload = await api("/api/chat-sessions");
-  state.chatSessions = payload.sessions || [];
+  state.chatSessions = visibleChatSessions(payload.sessions);
   if (!state.activeChatSessionId) {
     try {
       const saved = localStorage.getItem(CHAT_SESSION_KEY) || "";
@@ -463,40 +470,11 @@ function closeChatDeleteModal() {
   els.chatDeleteModal.classList.remove("flex");
 }
 
-async function createChatSession({title = "", select = true} = {}) {
-  const payload = await api("/api/chat-sessions", {
-    method: "POST",
-    body: JSON.stringify({
-      title,
-      matter_id: state.activeMatterId || "",
-    }),
-  });
-  state.chatSessions = payload.sessions || [];
-  const session = payload.session;
-  if (select && session) {
-    state.activeChatSessionId = session.id;
-    try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (error) {}
-    els.messageList.innerHTML = "";
-    resetMessageCopies();
-    document.body.classList.remove("has-messages");
-    state.recentUserTurns = [];
-  }
-  renderChatSessions();
-  return session;
-}
-
-async function ensureChatSession(seedTitle = "") {
-  if (state.activeChatSessionId && state.chatSessions.some((session) => session.id === state.activeChatSessionId)) {
-    return state.activeChatSessionId;
-  }
-  const title = seedTitle ? seedTitle.replace(/\s+/g, " ").slice(0, 70) : "New chat";
-  const session = await createChatSession({title, select: true});
-  return session.id;
-}
-
 async function loadChatSession(sessionId, options = {}) {
   if (!sessionId) return;
+  const version = ++chatViewVersion;
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`);
+  if (version !== chatViewVersion) return;
   const session = payload.session;
   state.activeChatSessionId = session.id;
   try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (error) {}
@@ -519,7 +497,7 @@ async function loadChatSession(sessionId, options = {}) {
 async function deleteChatSession(sessionId) {
   if (!sessionId) return;
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`, {method: "DELETE"});
-  state.chatSessions = payload.sessions || [];
+  state.chatSessions = visibleChatSessions(payload.sessions);
   if (state.activeChatSessionId === sessionId) {
     state.activeChatSessionId = "";
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
@@ -531,13 +509,12 @@ async function deleteChatSession(sessionId) {
   renderChatSessions();
 }
 
-async function persistChatMessage(role, content, metadata = {}) {
-  const sessionId = await ensureChatSession(role === "user" ? content : "");
+async function persistChatMessage(sessionId, role, content, metadata = {}) {
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}/messages`, {
     method: "POST",
     body: JSON.stringify({role, content, metadata}),
   });
-  state.chatSessions = payload.sessions || [];
+  state.chatSessions = visibleChatSessions(payload.sessions);
   renderChatSessions();
   return payload.message;
 }
@@ -1075,7 +1052,7 @@ function extractDraftBlock(answer) {
   return "";
 }
 
-async function maybeCreateArtifactFromChat(question, result) {
+async function maybeCreateArtifactFromChat(question, result, sessionId, matterId) {
   const format = detectRequestedArtifactFormat(question);
   if (!format) return null;
   const content = artifactContentFromResult(result);
@@ -1088,9 +1065,9 @@ async function maybeCreateArtifactFromChat(question, result) {
         title,
         content,
         format,
-        session_id: state.activeChatSessionId,
-        matter_id: state.activeMatterId,
-        save_to_matter: Boolean(state.activeMatterId),
+        session_id: sessionId,
+        matter_id: matterId,
+        save_to_matter: Boolean(matterId),
         metadata: {
           created_from: "chat",
           requested_format: format,
@@ -1101,12 +1078,14 @@ async function maybeCreateArtifactFromChat(question, result) {
     });
     if (payload.artifact) {
       state.artifacts.unshift(payload.artifact);
-      appendArtifactCard(payload.artifact, payload.document);
-      openArtifactPreview(payload.artifact);
+      if (state.activeChatSessionId === sessionId) {
+        appendArtifactCard(payload.artifact, payload.document);
+        openArtifactPreview(payload.artifact);
+      }
       return payload.artifact;
     }
   } catch (error) {
-    appendMessage("assistant", `Failed to create file: ${error.message}`, "documento");
+    if (state.activeChatSessionId === sessionId) appendMessage("assistant", `Failed to create file: ${error.message}`, "documento");
   }
   return null;
 }
@@ -3343,14 +3322,22 @@ if (els.pageBackButton) {
 }
 
 if (els.newChatBtn) {
-  els.newChatBtn.addEventListener("click", async () => {
-    await createChatSession({title: "New chat", select: true});
-    navigateView("chat");
-    if (els.questionInput) {
+  els.newChatBtn.addEventListener("click", () => {
+    ++chatViewVersion;
+    if (state.activeChatSessionId || els.messageList.children.length) {
       els.questionInput.value = "";
       resetQuestionInputHeight();
-      els.questionInput.focus();
     }
+    state.activeChatSessionId = "";
+    try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
+    state.recentUserTurns = [];
+    els.messageList.replaceChildren();
+    resetMessageCopies();
+    closeArtifactPreview();
+    document.body.classList.remove("has-messages");
+    renderChatSessions();
+    navigateView("chat");
+    els.questionInput.focus();
   });
 }
 
@@ -3863,36 +3850,54 @@ if (els.compareCurrentButton) {
 els.chatForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const question = els.questionInput.value.trim();
-  if (!question) return;
-  await ensureChatSession(question);
-  els.questionInput.value = "";
-  resetQuestionInputHeight();
-  appendMessage("user", question);
-  await persistChatMessage("user", question);
-  state.recentUserTurns.push(question);
-  state.recentUserTurns = state.recentUserTurns.slice(-6);
+  if (!question || els.sendButton.disabled) return;
   els.sendButton.disabled = true;
-  const placeholder = appendThinkingPlaceholder();
+  const version = chatViewVersion;
+  const matterId = state.activeMatterId;
+  const recentTurns = [...state.recentUserTurns];
+  let sessionId = state.activeChatSessionId;
+  let placeholder;
+  let userMessageSaved = false;
   try {
+    if (!sessionId) {
+      const payload = await api("/api/chat-sessions", {
+        method: "POST",
+        body: JSON.stringify({title: question.replace(/\s+/g, " ").slice(0, 70), matter_id: matterId}),
+      });
+      sessionId = payload.session.id;
+      if (version === chatViewVersion) {
+        state.activeChatSessionId = sessionId;
+        try { localStorage.setItem(CHAT_SESSION_KEY, sessionId); } catch (error) {}
+      }
+    }
+    await persistChatMessage(sessionId, "user", question);
+    userMessageSaved = true;
+    if (version === chatViewVersion) {
+      if (els.questionInput.value.trim() === question) els.questionInput.value = "";
+      resetQuestionInputHeight();
+      appendMessage("user", question);
+      state.recentUserTurns = [...recentTurns, question].slice(-6);
+      placeholder = appendThinkingPlaceholder();
+    }
     const result = await streamAnswer({
       question,
       area: els.areaInput.value.trim(),
-      matter_id: state.activeMatterId,
-      recent_user_turns: state.recentUserTurns.slice(0, -1),
+      matter_id: matterId,
+      recent_user_turns: recentTurns,
     }, placeholder);
     removePlaceholder(placeholder);
-    renderResult(result);
-    await persistChatMessage("assistant", result.answer || result.reason || "Risposta completata.", {
+    if (sessionId === state.activeChatSessionId) renderResult(result);
+    await persistChatMessage(sessionId, "assistant", result.answer || result.reason || "Response complete.", {
       status: result.status || "",
       citations: (result.citations || []).length,
-      label: "risposta",
+      label: "answer",
     });
-    await maybeCreateArtifactFromChat(question, result);
-    await refreshMatterContext();
+    await maybeCreateArtifactFromChat(question, result, sessionId, matterId);
+    if (sessionId === state.activeChatSessionId) await refreshMatterContext();
   } catch (error) {
     removePlaceholder(placeholder);
-    appendMessage("assistant", error.message, "errore");
-    await persistChatMessage("assistant", error.message, {label: "errore"});
+    if (version === chatViewVersion) appendMessage("assistant", error.message, "error");
+    if (userMessageSaved) await persistChatMessage(sessionId, "assistant", error.message, {label: "error"});
   } finally {
     els.sendButton.disabled = false;
   }
