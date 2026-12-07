@@ -21,6 +21,11 @@ let processing = false;
 let sharedTurn = null;
 let pollTimer;
 let pollVersion = 0;
+let roomRevision = -1;
+let roomSocket;
+let roomSocketReady = false;
+let nextRoomSocketAttempt = 0;
+let answeringPeer;
 let rtcConfig = {};
 let captionContext;
 let captionSource;
@@ -562,6 +567,7 @@ function updateClientSteps(state) {
 function stopCall() {
   if (ended) return;
   ended = true;
+  roomSocket?.close();
   releaseMedia();
   setStageBadge("ended", "Ended");
   if (lawyer) {
@@ -941,12 +947,55 @@ async function sendDescription(connection, type, attempt) {
   }
 }
 
-async function poll() {
+function connectRoomEvents() {
+  if (!room || roomSocket || typeof WebSocket !== "function" || Date.now() < nextRoomSocketAttempt) return;
+  const url = new URL(`/api/intake/${lawyer ? "rooms" : "client"}/${encodeURIComponent(room)}/events`, location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  let socket;
+  try {
+    socket = new WebSocket(url);
+  } catch {
+    nextRoomSocketAttempt = Date.now() + 15000;
+    return;
+  }
+  roomSocket = socket;
+  socket.addEventListener("open", () => {
+    if (!lawyer && roomSocket === socket) socket.send(invite);
+  });
+  socket.addEventListener("message", ({ data }) => {
+    if (ended || roomSocket !== socket) return;
+    let state;
+    try {
+      state = JSON.parse(data);
+    } catch {
+      socket.close();
+      return;
+    }
+    if (!Number.isInteger(state?.state_revision)) return;
+    roomSocketReady = true;
+    poll(state);
+  });
+  socket.addEventListener("close", () => {
+    if (roomSocket !== socket) return;
+    const wasReady = roomSocketReady;
+    roomSocket = undefined;
+    roomSocketReady = false;
+    nextRoomSocketAttempt = Date.now() + (wasReady ? 1500 : 15000);
+    if (wasReady && !ended) poll();
+  });
+}
+
+async function poll(pushedState) {
   const version = ++pollVersion;
   clearTimeout(pollTimer);
   try {
-    const state = await roomRequest();
+    if (!ended) connectRoomEvents();
+    const state = pushedState || await roomRequest();
     if (ended || version !== pollVersion) return;
+    if (Number.isInteger(state.state_revision)) {
+      if (state.state_revision < roomRevision) return;
+      roomRevision = state.state_revision;
+    }
     const profile = byId("intake-profile");
     if (profile && state.profile) {
       profile.value = state.profile;
@@ -1005,8 +1054,14 @@ async function poll() {
     byId("join").disabled = joining || Boolean(peer) || resetting || mediaFailed ||
       (lawyer ? Boolean(callAttempt !== null && state.offer)
         : !state.offer || Boolean(callAttempt !== null && state.answer));
-    if (lawyer && peer && !joining && state.answer && !peer.remoteDescription) {
-      await peer.setRemoteDescription(state.answer);
+    if (lawyer && peer?.localDescription?.type === "offer" && state.answer && !peer.remoteDescription && answeringPeer !== peer) {
+      const connection = peer;
+      answeringPeer = connection;
+      try {
+        await connection.setRemoteDescription(state.answer);
+      } finally {
+        if (answeringPeer === connection) answeringPeer = undefined;
+      }
     }
   } catch (error) {
     if (ended || version !== pollVersion) return;
@@ -1022,7 +1077,9 @@ async function poll() {
     }
     status(error.message);
   } finally {
-    if (!ended && version === pollVersion) pollTimer = setTimeout(poll, captionsAllowed && captionNode ? 350 : 900);
+    if (!ended && !roomSocketReady && version === pollVersion) {
+      pollTimer = setTimeout(poll, captionsAllowed && captionNode ? 350 : 900);
+    }
   }
 }
 
@@ -1170,6 +1227,7 @@ endWhatsApp?.addEventListener("click", () => void endCall(true));
 
 window.addEventListener("pagehide", () => {
   ended = true;
+  roomSocket?.close();
   clearTimeout(pollTimer);
   clearTimeout(whatsappTimer);
   releaseMedia();

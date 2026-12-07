@@ -37,7 +37,9 @@ In the Railway web service, set the following variables.
 
 Keep `/data` mounted so the cloud device's enrollment survives deploys. Remove `TS_AUTHKEY` once the Railway device has joined. The HTTP connection to the gateway travels inside Tailscale's encrypted network. Check that the tailnet policy lets the Railway device reach the laptop's TCP port `8318`. For a smoke test, start a fictional consultation and verify that the lawyer's Copilot returns a streamed answer grounded in its transcript or an uploaded document.
 
-## Video relay
+## Call updates and video relay
+
+Judicex sends room updates, WebRTC offers and answers, and live captions to each browser over a same-origin WebSocket. The lawyer uses their workspace session and the client sends the invitation key in the first socket message. HTTPS polling resumes automatically when the socket is unavailable. The hosted worker accepts up to six room sockets so other requests can still run.
 
 Use an authenticated managed TURN relay for calls between different networks. Set the web service's RTC configuration to the relay URLs and credentials issued by your provider. The example below uses TURN over TLS on port 443. Include the provider's UDP option when available.
 

@@ -15,11 +15,15 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
-from threading import Lock, Thread, Timer
+from threading import BoundedSemaphore, Condition, Lock, Thread, Timer
 from time import monotonic, time
+from urllib.parse import urlsplit
 from zipfile import BadZipFile
 
 from flask import Response, abort, jsonify, render_template, request, session
+from flask_sock import Sock
+from simple_websocket import ConnectionClosed
+from werkzeug.exceptions import NotFound
 
 from .intake_agent import make_intake_agent
 from .intake_deepgram import DeepgramStream
@@ -156,6 +160,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
     whatsapp_pool = ThreadPoolExecutor(max_workers=2) if whatsapp_to else None
     rooms = {}
     lock = Lock()
+    room_changed = Condition(lock)
+    socket_slots = BoundedSemaphore(6)
+    app.config["SOCK_SERVER_OPTIONS"] = {"ping_interval": 20, "max_message_size": 2048}
+    sock = Sock(app)
+
+    def notify_room(room):
+        room["state_revision"] += 1
+        room_changed.notify_all()
 
     def deliver_report(room, content):
         try:
@@ -165,6 +177,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             result = "unknown"
         with lock:
             room["whatsapp_status"] = result
+            notify_room(room)
 
     def close_caption_streams(room):
         for stream in room["deepgram_streams"].values():
@@ -176,6 +189,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
     def finish_call(room):
         room.update(ended=True, closing_at=None)
         close_caption_streams(room)
+        notify_room(room)
         draft = room.pop("whatsapp_draft", None)
         if draft is None:
             return
@@ -196,14 +210,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         if len(room["caption_finished"]) == 2 and not room["agent_running"]:
             finish_call(room)
 
-    def room_for(room_id, role):
+    def room_for(room_id, role, *, authorization=None):
         room = rooms.get(room_id)
         if room is None or room["expires"] <= monotonic():
             abort(404, "Intake room expired or was not found.")
         if role == "client":
             expected = f"Bearer {room['invite']}".encode("ascii")
-            provided = request.headers.get("Authorization", "").encode("utf-8")
-            if not compare_digest(provided, expected):
+            provided = request.headers.get("Authorization", "") if authorization is None else authorization
+            if not compare_digest(provided.encode("utf-8"), expected):
                 abort(404, "Intake room expired or was not found.")
         if room["closing_at"] and monotonic() >= room["closing_at"]:
             finish_call(room)
@@ -237,6 +251,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 app.logger.warning("Intake model pass failed (%s)", type(error).__name__)
                 with lock:
                     room["agent_status"] = "unavailable"
+                    notify_room(room)
                 continue
             with lock:
                 if consent_revision == room["consent_revision"] and not room["saved"]:
@@ -246,6 +261,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     }.values())
                     room["agent_questions"] = questions
                     room["agent_status"] = "ready"
+                    notify_room(room)
 
     def queue_agent(room):
         if (agent_pool and not room["agent_running"] and all(room["caption_consent"].values())
@@ -299,6 +315,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 "invite": invite, "expires": now + 7200, "whatsapp_status": "",
                 "turns": [], "uploads": [], "upload_fingerprints": set(), "offer": None, "answer": None,
                 "call_attempt": 1, "ended": False, "saved": None,
+                "state_revision": 0,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
                 "caption_jobs": set(), "caption_pending": deque(), "closing_at": None, "caption_finished": set(),
                 "deepgram_streams": {}, "deepgram_failed": set(), "deepgram_finishing": set(), "caption_interim": {},
@@ -308,42 +325,89 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             }
         return jsonify(id=room_id, invite=invite)
 
+    def can_send_whatsapp(room, role):
+        return (
+            role == "lawyer" and bool(whatsapp_to) and room["profile"] == "land"
+            and session.get("judicex_authenticated") is True
+        )
+
+    def room_snapshot(room, role):
+        data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended", "profile")}
+        data["files"] = [upload["filename"] for upload in room["uploads"]]
+        data["rtc_config"] = rtc_config or {}
+        data["captions"] = [turn for turn in room["turns"] if turn.get("caption")]
+        data["caption_consent"] = room["caption_consent"]
+        data["caption_provider"] = "deepgram" if deepgram_key and role not in room["deepgram_failed"] else "local"
+        data["caption_cloud"] = bool(deepgram_key)
+        data["caption_interim"] = room["caption_interim"]
+        data["ending"] = room["closing_at"] is not None
+        data["agent_configured"] = agent is not None
+        if role == "lawyer":
+            uploads = [
+                {**upload, "text_status": room["file_text"].get(upload["document_id"], {}).get(
+                    "status", upload["text_status"]
+                )}
+                for upload in room["uploads"]
+            ]
+            data.update(
+                advance(review_state(room)), uploads=uploads,
+                agent_status=room["agent_status"], matter=room["matter"],
+                field_order=list(INTAKE_PROFILES[room["profile"]][1]),
+                whatsapp_enabled=can_send_whatsapp(room, role),
+                whatsapp_status=room["whatsapp_status"],
+            )
+        data["state_revision"] = room["state_revision"]
+        return data
+
+    def intake_events(ws, room_id):
+        try:
+            origin = urlsplit(request.headers.get("Origin", ""))
+        except ValueError:
+            return
+        if origin.scheme not in {"http", "https"} or origin.netloc.lower() != request.host.lower():
+            return
+        if not socket_slots.acquire(blocking=False):
+            return
+        try:
+            role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
+            key = ws.receive(timeout=5) if role == "client" else None
+            if role == "client" and (not isinstance(key, str) or not key):
+                return
+            authorization = f"Bearer {key}" if role == "client" else None
+            revision = -1
+            while ws.connected:
+                if ws.receive(timeout=0) is not None:
+                    return
+                with room_changed:
+                    room = room_for(room_id, role, authorization=authorization)
+                    if room["state_revision"] == revision:
+                        idle = min(1, room["expires"] - monotonic())
+                        if room["closing_at"]:
+                            idle = min(idle, room["closing_at"] - monotonic())
+                        room_changed.wait(timeout=max(0, idle))
+                        continue
+                    revision = room["state_revision"]
+                    message = app.json.dumps(room_snapshot(room, role))
+                    ended = room["ended"]
+                ws.send(message)
+                if ended:
+                    return
+        except (ConnectionClosed, NotFound):
+            return
+        finally:
+            socket_slots.release()
+
+    sock.route("/api/intake/client/<room_id>/events", endpoint="client_intake_events")(intake_events)
+    sock.route("/api/intake/rooms/<room_id>/events", endpoint="lawyer_intake_events")(intake_events)
+
     @app.route("/api/intake/client/<room_id>", methods=["GET", "POST"])
     @app.route("/api/intake/rooms/<room_id>", methods=["GET", "POST"])
     def intake_room(room_id):
         role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
         with lock:
             room = room_for(room_id, role)
-            can_send_whatsapp = (
-                role == "lawyer" and bool(whatsapp_to) and room["profile"] == "land"
-                and session.get("judicex_authenticated") is True
-            )
             if request.method == "GET":
-                data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended", "profile")}
-                data["files"] = [upload["filename"] for upload in room["uploads"]]
-                data["rtc_config"] = rtc_config or {}
-                data["captions"] = [turn for turn in room["turns"] if turn.get("caption")]
-                data["caption_consent"] = room["caption_consent"]
-                data["caption_provider"] = "deepgram" if deepgram_key and role not in room["deepgram_failed"] else "local"
-                data["caption_cloud"] = bool(deepgram_key)
-                data["caption_interim"] = room["caption_interim"]
-                data["ending"] = room["closing_at"] is not None
-                data["agent_configured"] = agent is not None
-                if role == "lawyer":
-                    uploads = [
-                        {**upload, "text_status": room["file_text"].get(upload["document_id"], {}).get(
-                            "status", upload["text_status"]
-                        )}
-                        for upload in room["uploads"]
-                    ]
-                    data.update(
-                        advance(review_state(room)), uploads=uploads,
-                        agent_status=room["agent_status"], matter=room["matter"],
-                        field_order=list(INTAKE_PROFILES[room["profile"]][1]),
-                        whatsapp_enabled=can_send_whatsapp,
-                        whatsapp_status=room["whatsapp_status"],
-                    )
-                return jsonify(data)
+                return jsonify(room_snapshot(room, role))
 
             payload = request.get_json(silent=True)
             if payload is not None and not isinstance(payload, dict):
@@ -354,7 +418,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             if action == "end":
                 draft = payload.get("whatsapp_draft")
                 if draft is not None:
-                    if not can_send_whatsapp:
+                    if not can_send_whatsapp(room, role):
                         abort(403, "WhatsApp delivery is unavailable for this consultation.")
                     if room["whatsapp_status"]:
                         return jsonify(ok=True)
@@ -408,6 +472,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     room.update(call_attempt=attempt + 1, offer=None, answer=None)
                     close_caption_streams(room)
                     room["deepgram_failed"].clear()
+                    notify_room(room)
                 return jsonify(call_attempt=room["call_attempt"])
             elif action == signal:
                 if payload.get("call_attempt", 1) != room["call_attempt"]:
@@ -525,6 +590,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 room["saved"] = document_id
             else:
                 abort(400, "Unknown intake action.")
+            notify_room(room)
             return jsonify(ok=True, saved=room["saved"]) if action == "save" else jsonify(ok=True)
 
     @app.post("/api/intake/rooms/<room_id>/copilot")
@@ -567,6 +633,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                             cached = {"text": text, "status": status, "version": document.get("updated_at")}
                             with lock:
                                 room["file_text"][doc_id] = cached
+                                notify_room(room)
                         elif cached["status"] != "unreadable":
                             yield {"type": "progress", "message": f"Using extracted text from {upload['filename']}"}
                         if cached["status"] == "unreadable":
@@ -669,6 +736,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                         queue_agent(room)
                 elif text:
                     room["caption_interim"][role] = text
+                notify_room(room)
 
         def disconnected():
             with lock:
@@ -681,6 +749,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     mark_captions_finished(room, role)
                 elif still_current():
                     room["deepgram_failed"].add(role)
+                notify_room(room)
 
         with lock:
             stream = room["deepgram_streams"].get(role)
@@ -703,6 +772,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             with lock:
                 if still_current():
                     room["deepgram_failed"].add(role)
+                    notify_room(room)
             if stream:
                 stream.close()
             abort(503, "Deepgram is unavailable. Switching to local transcription.")
@@ -774,6 +844,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                         if turn["text"]:
                             room["turns"].append(turn)
                 queue_agent(room)
+                if not streaming:
+                    notify_room(room)
 
     @app.post("/api/intake/client/<room_id>/transcribe")
     def transcribe_intake_turn(room_id):

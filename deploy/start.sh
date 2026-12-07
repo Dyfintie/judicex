@@ -34,4 +34,4 @@ if [ "${JUDICEX_TAILSCALE:-}" = 1 ]; then
 fi
 unset TS_AUTHKEY
 
-exec gunicorn --bind "0.0.0.0:${PORT:-8080}" --workers 1 --threads 8 --timeout 70 deploy.web:app
+exec gunicorn --bind "0.0.0.0:${PORT:-8080}" --workers 1 --threads 16 --timeout 70 deploy.web:app
