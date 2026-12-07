@@ -15,20 +15,30 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
-from threading import Lock, Timer
+from threading import Lock, Thread, Timer
 from time import monotonic, time
 from zipfile import BadZipFile
 
 from flask import Response, abort, jsonify, render_template, request, session
 
 from .intake_agent import make_intake_agent
+from .intake_deepgram import DeepgramStream
 from .intake_extraction import INTAKE_PROFILES
 from .intake_whatsapp import send_intake_report, whatsapp_recipient
 from .intake_workflow import build_langgraph_runner, run_intake
 
 
-@lru_cache(maxsize=1)
+_speech_model_lock = Lock()
+
+
 def speech_model():
+    # Both participants can send their first clip together. Load the model once.
+    with _speech_model_lock:
+        return _load_speech_model()
+
+
+@lru_cache(maxsize=1)
+def _load_speech_model():
     from faster_whisper import WhisperModel
 
     model = os.getenv("JUDICEX_INTAKE_WHISPER_MODEL", "small.en")
@@ -133,6 +143,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
     advance = build_langgraph_runner() if use_langgraph else run_intake
     agent = make_intake_agent()
     agent_pool = ThreadPoolExecutor(max_workers=2) if agent else None
+    deepgram_key = os.getenv("DEEPGRAM_API_KEY", "").strip()
     whatsapp_to = whatsapp_recipient(os.getenv("JUDICEX_INTAKE_WHATSAPP_TO", "").strip())
     whatsapp_pool = ThreadPoolExecutor(max_workers=2) if whatsapp_to else None
     rooms = {}
@@ -147,8 +158,16 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         with lock:
             room["whatsapp_status"] = result
 
+    def close_caption_streams(room):
+        for stream in room["deepgram_streams"].values():
+            Thread(target=stream.close, daemon=True).start()
+        room["deepgram_streams"].clear()
+        room["deepgram_finishing"].clear()
+        room["caption_interim"].clear()
+
     def finish_call(room):
         room.update(ended=True, closing_at=None)
+        close_caption_streams(room)
         draft = room.pop("whatsapp_draft", None)
         if draft is None:
             return
@@ -163,6 +182,11 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         with lock:
             if room["closing_at"]:
                 finish_call(room)
+
+    def mark_captions_finished(room, role):
+        room["caption_finished"].add(role)
+        if len(room["caption_finished"]) == 2 and not room["agent_running"]:
+            finish_call(room)
 
     def room_for(room_id, role):
         room = rooms.get(room_id)
@@ -257,7 +281,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         with lock:
             now = monotonic()
             for room_id in [key for key, room in rooms.items() if room["expires"] <= now]:
-                del rooms[room_id]
+                close_caption_streams(rooms.pop(room_id))
             if len(rooms) >= 30:
                 abort(409, "Too many active intake rooms.")
             room_id = token_urlsafe(18)
@@ -269,6 +293,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 "call_attempt": 1, "ended": False, "saved": None,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
                 "caption_jobs": set(), "caption_pending": deque(), "closing_at": None, "caption_finished": set(),
+                "deepgram_streams": {}, "deepgram_failed": set(), "deepgram_finishing": set(), "caption_interim": {},
                 "agent_candidates": [], "agent_questions": {}, "agent_running": False,
                 "agent_revision": 0, "agent_status": "idle" if agent else "local",
                 "copilot": [], "copilot_busy": False, "file_text": {},
@@ -291,6 +316,9 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 data["rtc_config"] = rtc_config or {}
                 data["captions"] = [turn for turn in room["turns"] if turn.get("caption")]
                 data["caption_consent"] = room["caption_consent"]
+                data["caption_provider"] = "deepgram" if deepgram_key and role not in room["deepgram_failed"] else "local"
+                data["caption_cloud"] = bool(deepgram_key)
+                data["caption_interim"] = room["caption_interim"]
                 data["ending"] = room["closing_at"] is not None
                 data["agent_configured"] = agent is not None
                 if role == "lawyer":
@@ -351,12 +379,17 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if room["caption_consent"][role] != payload["enabled"]:
                     room["caption_consent"][role] = payload["enabled"]
                     room["consent_revision"] += 1
+                    close_caption_streams(room)
                     queue_agent(room)
             elif action == "caption_finished":
                 if room["closing_at"]:
-                    room["caption_finished"].add(role)
-                    if len(room["caption_finished"]) == 2 and not room["agent_running"]:
-                        finish_call(room)
+                    stream = room["deepgram_streams"].get(role)
+                    if stream:
+                        if role not in room["deepgram_finishing"]:
+                            room["deepgram_finishing"].add(role)
+                            Thread(target=stream.finish, daemon=True).start()
+                    else:
+                        mark_captions_finished(room, role)
             elif action == "reconnect":
                 if room["closing_at"]:
                     abort(409, "The call is ending.")
@@ -365,6 +398,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     abort(400, "Invalid video call attempt.")
                 if attempt == room["call_attempt"]:
                     room.update(call_attempt=attempt + 1, offer=None, answer=None)
+                    close_caption_streams(room)
+                    room["deepgram_failed"].clear()
                 return jsonify(call_attempt=room["call_attempt"])
             elif action == signal:
                 if payload.get("call_attempt", 1) != room["call_attempt"]:
@@ -604,35 +639,102 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         finally:
             release_copilot()
 
+    def send_stream_audio(room, role, pcm, rate, consent_revision, attempt):
+        def still_current():
+            return (not room["ended"] and room["expires"] > monotonic()
+                    and room["consent_revision"] == consent_revision and room["call_attempt"] == attempt)
+
+        def receive(text, final):
+            with lock:
+                if room["deepgram_streams"].get(role) is not stream or not still_current():
+                    return
+                if final:
+                    room["caption_interim"].pop(role, None)
+                    if text:
+                        room["turns"].append({"speaker": role, "text": text, "caption": True, "received_at": time()})
+                        queue_agent(room)
+                elif text:
+                    room["caption_interim"][role] = text
+
+        def disconnected():
+            with lock:
+                if room["deepgram_streams"].get(role) is not stream:
+                    return
+                room["deepgram_streams"].pop(role)
+                room["caption_interim"].pop(role, None)
+                if role in room["deepgram_finishing"] and room["closing_at"]:
+                    room["deepgram_finishing"].discard(role)
+                    mark_captions_finished(room, role)
+                elif still_current():
+                    room["deepgram_failed"].add(role)
+
+        with lock:
+            stream = room["deepgram_streams"].get(role)
+        try:
+            if stream is None:
+                stream = DeepgramStream(deepgram_key, rate, receive, disconnected)
+                with lock:
+                    open_stream = still_current()
+                    if open_stream:
+                        room["deepgram_streams"][role] = stream
+                        stream.start()
+                if not open_stream:
+                    stream.close()
+                    return
+            if stream.rate != rate:
+                raise ValueError("Microphone sample rate changed")
+            stream.send(pcm)
+        except Exception as error:
+            app.logger.warning("Deepgram live captions unavailable (%s)", type(error).__name__)
+            with lock:
+                if still_current():
+                    room["deepgram_failed"].add(role)
+            if stream:
+                stream.close()
+            abort(503, "Deepgram is unavailable. Switching to local transcription.")
+
     @app.post("/api/intake/client/<room_id>/caption")
     @app.post("/api/intake/rooms/<room_id>/caption")
     def caption_intake(room_id):
         role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
+        streaming = request.args.get("stream") == "1"
         with lock:
             room = room_for(room_id, role)
             if (room["ended"] or not all(room["caption_consent"].values()) or not room["answer"]
-                    or role in room["caption_finished"]):
+                    or role in room["caption_finished"] or role in room["deepgram_finishing"]):
                 abort(409, "Live transcription is paused.")
+            if streaming and (not deepgram_key or role in room["deepgram_failed"]):
+                abort(409, "Switching to local transcription.")
             if role in room["caption_jobs"]:
                 abort(429, "The previous audio segment is still processing.")
             room["caption_jobs"].add(role)
             consent_revision = room["consent_revision"]
             attempt = room["call_attempt"]
-            pending = {"ready": False, "turn": None, "consent_revision": consent_revision, "received_at": time()}
-            room["caption_pending"].append(pending)
+            if not streaming:
+                pending = {"ready": False, "turn": None, "consent_revision": consent_revision, "received_at": time()}
+                room["caption_pending"].append(pending)
         try:
             data = request.stream.read(1_550_001)
             if request.mimetype != "audio/wav" or not 44 < len(data) <= 1_550_000:
                 abort(400, "Send a short WAV audio segment.")
             try:
                 with wave.open(io.BytesIO(data), "rb") as audio:
+                    rate, frames = audio.getframerate(), audio.getnframes()
                     if (audio.getnchannels() != 1 or audio.getsampwidth() != 2
-                            or not 8000 <= audio.getframerate() <= 96000
-                            or audio.getnframes() > 8 * audio.getframerate()):
+                            or not 8000 <= rate <= 96000 or frames > 8 * rate):
                         abort(400, "Send mono audio of up to eight seconds.")
+                    if streaming:
+                        if not 0 < frames <= rate:
+                            abort(400, "Send a streaming packet of up to one second.")
+                        pcm = audio.readframes(frames)
+                        if len(pcm) != frames * 2:
+                            abort(400, "Send a complete audio packet.")
             except (wave.Error, EOFError):
                 abort(400, "The audio segment could not be opened.")
-            text = transcribe_audio(data)
+            if streaming:
+                send_stream_audio(room, role, pcm, rate, consent_revision, attempt)
+                return jsonify(ok=True)
+            text = transcribe_audio(data, live=True)
             with lock:
                 room = room_for(room_id, role)
                 if (text and not room["ended"] and consent_revision == room["consent_revision"]
@@ -645,7 +747,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         finally:
             with lock:
                 room["caption_jobs"].discard(role)
-                pending["ready"] = True
+                if not streaming:
+                    pending["ready"] = True
                 while room["caption_pending"] and room["caption_pending"][0]["ready"]:
                     segment = room["caption_pending"].popleft()
                     turn = segment["turn"]
@@ -675,7 +778,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 abort(409, "This call has ended.")
         return jsonify(text=text)
 
-    def transcribe_audio(data):
+    def transcribe_audio(data, *, live=False):
         try:
             model = speech_model()
         except Exception as error:
@@ -683,7 +786,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             abort(503, "Local transcription is unavailable. Type or paste your answer in the statement box.")
         try:
             segments, _ = model.transcribe(
-                io.BytesIO(data), language="en", beam_size=5, vad_filter=True,
+                io.BytesIO(data), language="en", beam_size=1 if live else 5, vad_filter=True,
                 vad_parameters={"threshold": 0.35, "min_silence_duration_ms": 420, "speech_pad_ms": 400},
                 condition_on_previous_text=False,
             )

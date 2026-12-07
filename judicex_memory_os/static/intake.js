@@ -31,6 +31,8 @@ let captionConsentPending = false;
 let captionsAllowed = false;
 let finishingCaptions = false;
 let captionFailure = "";
+let captionGap = false;
+let captionProvider = "local";
 let copilotAvailable = false;
 let copilotBusy = false;
 let syncRoomMatter;
@@ -621,37 +623,46 @@ function stopCaptions() {
 }
 
 async function startCaptions(context, media) {
-  let queued = 0;
-  let sending = Promise.resolve();
+  const waiting = [];
+  let sending;
+  const streaming = captionProvider === "deepgram";
   try {
-    captionSetup ||= context.audioWorklet.addModule("/static/intake-audio.js");
+    captionSetup ||= context.audioWorklet.addModule("/static/intake-audio.js?v=3");
     await captionSetup;
-    if (context !== captionContext || media !== stream || captionNode || ended || finishingCaptions
+    if (context !== captionContext || media !== stream || streaming !== (captionProvider === "deepgram")
+        || captionNode || ended || finishingCaptions
         || !captionsAllowed || !byId("live-consent").checked) return;
     captionSource = context.createMediaStreamSource(media);
     const node = new AudioWorkletNode(context, "judicex-intake-audio", {
-      numberOfOutputs: 1, processorOptions: { includeOverlap: true },
+      numberOfOutputs: 1, processorOptions: { includeOverlap: true, streaming },
     });
     captionNode = node;
-    node.port.onmessage = ({ data }) => {
-      if (captionNode !== node) return;
-      if (data === "flushed") {
-        sending.then(() => captionDrain?.());
-        return;
-      }
-      if (queued >= 6) {
-        captionFailure = "Captioning is falling behind. Some audio could not be transcribed.";
-        return;
-      }
-      queued++;
-      sending = sending.then(async () => {
-        if (captionNode !== node) return;
+    async function sendWaiting() {
+      while (captionNode === node && waiting.length) {
+        const { bytes, overlap } = waiting.shift();
         try {
-          await roomRequest(new Blob([data.bytes ?? data], { type: "audio/wav" }), data.overlap ? "/caption?overlap=1" : "/caption");
+          const endpoint = streaming ? "/caption?stream=1" : overlap ? "/caption?overlap=1" : "/caption";
+          await roomRequest(new Blob([bytes], { type: "audio/wav" }), endpoint);
+          captionFailure = "";
         } catch (error) {
           if (error.status !== 409) captionFailure = error.message;
         }
-      }).finally(() => { queued--; });
+      }
+    }
+    node.port.onmessage = ({ data }) => {
+      if (captionNode !== node) return;
+      if (data === "flushed") {
+        if (sending) sending.then(() => captionDrain?.());
+        else captionDrain?.();
+        return;
+      }
+      // If recognition cannot keep up, preserve the current request and the newest clips.
+      if (waiting.length >= (streaming ? 5 : 2)) {
+        waiting.shift();
+        captionGap = true;
+      }
+      waiting.push(data);
+      sending ||= sendWaiting().finally(() => { sending = null; });
     };
     captionSource.connect(node);
     // The worklet outputs silence, so keeping it scheduled never plays back the mic.
@@ -689,12 +700,27 @@ function updateCaptions(state) {
   if (!byId("live-captions") || !state.caption_consent) return;
   const consent = byId("live-consent");
   captionsAllowed = Object.values(state.caption_consent).every(Boolean);
+  const provider = state.caption_provider || "local";
+  if (provider !== captionProvider && !state.ending) {
+    stopCaptions();
+    captionProvider = provider;
+    captionFailure = "";
+  }
   byId("live-captions").hidden = false;
   consent.disabled = captionConsentPending || state.ending || state.ended;
   if (!captionConsentPending) consent.checked = state.caption_consent[role];
+  const audioPrivacy = state.caption_cloud
+    ? "With both participants’ consent, microphone audio is sent to Deepgram for live transcription."
+    : "Both participants must consent. Audio is transcribed on the demo server.";
   byId("caption-privacy").textContent = state.agent_configured
-    ? "Both participants must consent. Audio is transcribed on the demo server. Transcript text goes to the configured model, which may be hosted elsewhere."
-    : "Both participants must consent. Transcription and form suggestions run on the demo server.";
+    ? audioPrivacy + " Finalized text goes to the configured intake model."
+    : audioPrivacy;
+  const interim = byId("caption-interim");
+  if (interim) {
+    interim.textContent = Object.entries(state.caption_interim || {})
+      .map(([speaker, words]) => `${speaker === "lawyer" ? "Lawyer" : "Client"} · ${words}`).join("\n");
+    interim.hidden = !interim.textContent;
+  }
   const captions = byId("captions");
   const jumpBtn = byId("captions-jump");
   const countBadge = byId("transcript-count");
@@ -744,7 +770,8 @@ function updateCaptions(state) {
     if (connected && captionContext && stream && !captionNode) {
       void startCaptions(captionContext, stream);
     }
-    captionStatus.textContent = captionFailure || (captionNode ? "Live transcription is on."
+    captionStatus.textContent = captionFailure || (captionNode
+      ? (captionGap ? "Live transcription is on. Some earlier audio was skipped." : "Live transcription is on.")
       : connected ? "Starting live transcription…" : "Transcription will start when the call connects.");
   }
 }
@@ -980,7 +1007,7 @@ async function poll() {
     }
     status(error.message);
   } finally {
-    if (!ended && version === pollVersion) pollTimer = setTimeout(poll, 900);
+    if (!ended && version === pollVersion) pollTimer = setTimeout(poll, captionsAllowed && captionNode ? 350 : 900);
   }
 }
 
@@ -991,6 +1018,7 @@ byId("join").addEventListener("click", async () => {
   try {
     if (window.AudioContext && byId("live-captions")) {
       captionFailure = "";
+      captionGap = false;
       captionContext = new AudioContext();
       captionContext.resume().catch(() => {});
     }
@@ -999,7 +1027,7 @@ byId("join").addEventListener("click", async () => {
       ? { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 15 } }
       : true;
     const media = await navigator.mediaDevices.getUserMedia({
-      video, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      video, audio: { channelCount: { ideal: 1 }, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
     });
     if (ended || attempt !== callAttempt) {
       media.getTracks().forEach((track) => track.stop());
@@ -1011,8 +1039,10 @@ byId("join").addEventListener("click", async () => {
 
     const connection = new RTCPeerConnection(rtcConfig);
     peer = connection;
+    let videoSender;
     for (const track of stream.getTracks()) {
-      connection.addTrack(track, stream);
+      const sender = connection.addTrack(track, stream);
+      if (track.kind === "video") videoSender = sender;
       track.addEventListener("ended", updateMediaControls);
     }
     connection.ontrack = ({ streams }) => {
@@ -1025,6 +1055,14 @@ byId("join").addEventListener("click", async () => {
     connection.onconnectionstatechange = () => {
       if (peer !== connection || ended) return;
       if (connection.connectionState === "connected") {
+        if (rtcConfig.iceServers?.length && videoSender?.getParameters) {
+          // Leave uplink headroom for voice and caption packets on mobile links.
+          const parameters = videoSender.getParameters();
+          if (parameters.encodings?.[0]) {
+            Object.assign(parameters.encodings[0], { maxBitrate: 450000, maxFramerate: 15 });
+            videoSender.setParameters(parameters).catch(() => {});
+          }
+        }
         setStageBadge("live", "Live");
         status("Video call connected.");
       }

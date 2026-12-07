@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>{{ role|capitalize }} intake · Judicex</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='intake.css') }}">
-<script defer src="{{ url_for('static', filename='intake.js') }}"></script>
+<script defer src="{{ url_for('static', filename='intake.js', v='captions-3') }}"></script>
 </head>
 <body data-role="{{ role }}">
 <header class="app-header">
@@ -232,6 +232,7 @@
         </div>
         <div class="captions-wrap">
           <ol id="captions" aria-label="Live consultation transcript"></ol>
+          <p id="caption-interim" hidden></p>
           <button id="captions-jump" class="captions-jump" type="button" hidden>New lines ↓ Jump to latest</button>
         </div>
       </div>

@@ -71,6 +71,16 @@ If the direct WebRTC call stalls, start Judicex with `JUDICEX_INTAKE_RTC_CONFIG`
 
 Use credentials from your own relay. Judicex sends this configuration only to the signed-in lawyer and the client with a valid invitation. When an ICE server is configured, the browser requests a smaller video stream for the call.
 
+### Optional Deepgram live transcription
+
+Install the streaming extra and set `DEEPGRAM_API_KEY` in the Judicex server's private environment before starting it.
+
+```bash
+pip install -e '.[deepgram,intake]'
+```
+
+Both participants must consent before microphone audio goes to Deepgram Nova-3. Both screens show interim text while each person speaks. Judicex uses finalized captions for intake suggestions and the saved transcript. If the streaming service disconnects, Judicex switches the affected speaker to local transcription when the local model is available. Use fictional details for this demo.
+
 ### Optional local transcription
 
 Install and cache the English speech model before presenting. Model setup downloads weights once. The intake transcription endpoint uses the local cache and runs on CPU.
@@ -108,7 +118,7 @@ Use fictional case details and select **End call & send to WhatsApp** from the l
 
 ### Live transcription and form filling
 
-1. Join the video call on both devices and check the consent box under **Live transcript** on each. Judicex transcribes each device’s microphone on the demo server and adds speaker-labelled text to both screens. Captions arrive in short batches with a delay of a few seconds.
+1. Join the video call on both devices and check the consent box under **Live transcript** on each. Both screens show speaker-labelled captions. With Deepgram configured, interim text appears while the speaker is talking. Local transcription processes short audio clips on the demo server.
 2. Speak naturally. The lawyer sees suggested values and their source statements as the client speaks. The next-question prompt highlights conflicting or missing information. An optional model uses both sides of the conversation to interpret short answers, with client statements as the source for filled fields.
 3. Select **End call** to finish the last audio segments. Review and save the draft to the matter. The saved draft includes the transcript. The manual **Record my answer** and **Share statement** controls are available if live transcription is paused or unavailable.
 

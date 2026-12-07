@@ -341,6 +341,7 @@ button.transcript-toggle { min-height: 28px; padding: 4px 9px; font-size: .72rem
 .captions-wrap { position: relative; }
 #captions { max-height: 200px; overflow: auto; margin: 0; padding: 0 15px 12px; list-style: none; scrollbar-width: thin; }
 #captions:empty::before { content: "Spoken lines will appear here."; color: var(--muted-foreground); font-size: .76rem; }
+#caption-interim { margin: 0; padding: 4px 15px 12px; color: var(--muted-foreground); font-size: .82rem; white-space: pre-line; overflow-wrap: anywhere; }
 #captions li, #transcript li { padding: 7px 0; border-top: 1px solid var(--border); font-size: .82rem; line-height: 1.5; overflow-wrap: anywhere; }
 .caption-speaker {
   display: inline-block; margin-right: 7px; padding: 1px 6px; border-radius: 5px;

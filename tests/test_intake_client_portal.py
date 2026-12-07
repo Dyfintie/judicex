@@ -209,6 +209,49 @@ class IntakeClientPortalTests(unittest.TestCase):
             self.assertEqual(client.post(guest_url, json=done, headers=headers).status_code, 200)
             self.assertTrue(lawyer.get(lawyer_url).json["ended"])
 
+    def test_cloud_captions_require_both_participants_and_only_finalize_into_intake(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+            "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only", "DEEPGRAM_API_KEY": "fake-test-key",
+        }), patch("judicex_memory_os.intake.DeepgramStream") as deepgram:
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id}).json
+            guest_url = f"/api/intake/client/{room['id']}"
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            clip = io.BytesIO()
+            with wave.open(clip, "wb") as audio:
+                audio.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                audio.writeframes(b"\0" * 320)
+            for caller, url, signal, auth in ((lawyer, lawyer_url, "offer", {}), (client, guest_url, "answer", headers)):
+                self.assertEqual(caller.post(url, headers=auth, json={
+                    "action": signal, "description": {
+                        "type": signal, "sdp": "a=candidate:1 1 UDP 1 127.0.0.1 12345 typ host",
+                    },
+                }).status_code, 200)
+
+            packet = {"headers": headers, "data": clip.getvalue(), "content_type": "audio/wav"}
+            consent = {"action": "caption_consent", "enabled": True}
+            lawyer.post(lawyer_url, json=consent)
+            self.assertEqual(client.post(guest_url + "/caption?stream=1", **packet).status_code, 409)
+            deepgram.assert_not_called()
+            client.post(guest_url, headers=headers, json=consent)
+            deepgram.return_value.rate = 16000
+            self.assertEqual(client.post(guest_url + "/caption?stream=1", **packet).status_code, 200)
+            deepgram.return_value.send.assert_called_once_with(b"\0" * 320)
+
+            receive = deepgram.call_args.args[2]
+            receive("My name is Shivam", False)
+            lawyer_state = lawyer.get(lawyer_url).json
+            self.assertEqual(lawyer_state["caption_interim"], {"client": "My name is Shivam"})
+            self.assertEqual(lawyer_state["form"]["client"]["value"], "")
+            receive("My name is Shivam Mall.", True)
+            self.assertEqual(lawyer.get(lawyer_url).json["form"]["client"]["value"], "Shivam Mall")
+            self.assertEqual(client.get(guest_url, headers=headers).json["caption_interim"], {})
+
+            client.post(guest_url, headers=headers, json={**consent, "enabled": False})
+            receive("My name is another name.", True)
+            self.assertEqual(len(lawyer.get(lawyer_url).json["captions"]), 1)
+
     def test_client_upload_validation_and_lawyer_sees_invoice(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
