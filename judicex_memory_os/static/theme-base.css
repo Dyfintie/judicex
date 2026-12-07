@@ -15,3 +15,43 @@ header.sticky{background:var(--jx-yellow)!important;border-bottom:2px solid #000
 #workspacePanel{border:2px solid #000!important;box-shadow:8px 8px 0 #000!important;border-radius:4px!important}
 a{color:#171e19}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{scroll-behavior:auto!important;animation-duration:.01ms!important;transition-duration:.01ms!important}}
+/* Workspace-wide Neo-Brutalist controls and surfaces */
+*{scrollbar-color:#171e19 #ffe17c}
+::selection{background:#ffe17c;color:#000}
+#sidebar{box-sizing:border-box}
+#newChatBtn,#searchBtn,#newMatterToggle,#primaryNav a,#sidebarClose{font-weight:700;color:#171e19}
+#newChatBtn{background:#171e19;color:#fff;border:2px solid #000!important}
+#primaryNav{border-top:2px solid #000!important}
+#chatSessionList .chat-session-item{border:1px solid #171e19;border-radius:3px}
+#chatSessionList .chat-session-item.is-active{background:#b7c6c2}
+#chatSessionList .chat-session-item>div:last-child{color:#333}
+#mainShell>header{height:5rem!important;padding-inline:1.5rem}
+.chat-shell{padding-inline:clamp(1rem,4vw,4rem)!important}
+#heroBlock{min-height:clamp(15rem,38vh,25rem);width:100%;margin:0 0 1.25rem!important;padding:2rem!important;justify-content:flex-start!important;background-color:#ffe17c;background-image:radial-gradient(#171e1924 1px,transparent 1px);background-size:32px 32px;border:2px solid #000;box-shadow:8px 8px 0 #000}
+#heroBlock h1{font-size:clamp(4rem,12vw,9rem)!important;line-height:.86;color:#171e19!important}
+#heroBlock h1:after{content:"LEGAL WORKSPACE";display:block;margin-top:1.5rem;font:700 clamp(.8rem,2vw,1.1rem)/1 'DM Sans',sans-serif;letter-spacing:.14em}
+.composer{width:min(100%,58rem);margin:auto}
+#dropZone{background:#fff!important;border:2px solid #000!important;border-radius:4px!important;box-shadow:8px 8px 0 #000!important}
+#questionInput{min-height:3.5rem}
+#sendButton{width:3rem!important;height:3rem!important;background:#171e19!important;border:2px solid #000!important;border-radius:3px!important;box-shadow:4px 4px 0 #000!important}
+#sendButton:hover:not(:disabled){transform:translate(4px,4px);box-shadow:none!important}
+#chooseFiles,#composerPanelButton,#analyzeButton{color:#171e19!important;border:1px solid #171e19!important;border-radius:3px!important;background:#b7c6c2!important}
+#pageShell{padding:2rem clamp(1rem,4vw,4rem)!important}
+#pageTitle{font-size:clamp(2.6rem,6vw,5rem)!important;line-height:.95}
+#pageSubtitle{max-width:52rem;color:#343a35!important}
+#pageContent{gap:1.25rem}
+#pageContent [class*=rounded-]{border-radius:4px!important}
+#pageContent input,#pageContent textarea,#pageContent select,#newMatterForm input,#newMatterForm textarea{min-height:2.7rem;border:2px solid #171e19!important;background:#fff}
+#pageContent textarea,#newMatterForm textarea{min-height:auto}
+#pageContent button,#newMatterForm button{min-height:2.5rem}
+#pageContent button[data-page-action],#pageContent a[class*=bg-ink]{font-weight:700}
+#messageList{max-width:62rem;margin-inline:auto}
+#messageList [class*=rounded-lg]{border-radius:4px!important}
+#messageList .judicex-thinking{background:#b7c6c2!important;border:2px solid #171e19!important}
+#workspacePanel{border:2px solid #000!important;border-radius:4px!important;box-shadow:8px 8px 0 #000!important}
+#chatDeleteModal>div{border:2px solid #000;box-shadow:8px 8px 0 #000;border-radius:4px}
+#artifactPanel{border:2px solid #000!important;box-shadow:8px 8px 0 #000!important}
+#healthBadge{background:#b7c6c2!important;color:#000!important;border:2px solid #000!important;box-shadow:4px 4px 0 #000!important}
+#sidebarBackdrop{backdrop-filter:none}
+@media(max-width:767px){#heroBlock{min-height:13rem;padding:1.25rem!important;margin:0 0 1rem!important}#mainShell>header{height:4rem!important}.chat-shell{padding-inline:1rem!important}#pageShell{padding:1rem!important}#pageTitle{font-size:2.5rem!important}}
+@media(min-width:768px){.sidebar{width:17.5rem}.main-shell{padding-left:17.5rem}}
