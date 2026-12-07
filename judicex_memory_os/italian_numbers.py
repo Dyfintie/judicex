@@ -147,20 +147,22 @@ def _parse_under_1000(word: str) -> int | None:
         return 0
     if word in _HUNDREDS_BASE:
         return _HUNDREDS_BASE[word]
-    # cent[o]ottanta style: ``cento`` may elide its final ``o`` before vowels
+
+    # Handle elided hundreds before "ottanta"
     for hundreds_word, hundreds_val in _HUNDREDS_BASE.items():
-        stem = hundreds_word[:-1]  # drop trailing 'o'
-        if word == stem + "ottanta":
-            return hundreds_val + 80
-        if word == stem + "ottantuno":
-            return hundreds_val + 81
-        if word == stem + "ottantotto":
-            return hundreds_val + 88
+        stem = hundreds_word[:-1]
+
+        if word.startswith(stem + "ottant"):
+            sub = _parse_under_100(word[len(stem):])
+            if sub is not None and 80 <= sub <= 89:
+                return hundreds_val + sub
+
         if word.startswith(hundreds_word):
             rest = word[len(hundreds_word):]
             sub = _parse_under_100(rest)
             if sub is not None:
                 return hundreds_val + sub
+
     return _parse_under_100(word)
 
 
