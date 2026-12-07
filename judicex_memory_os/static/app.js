@@ -305,8 +305,12 @@ async function api(path, options = {}) {
   });
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.error || `HTTP ${response.status}`);
+    if (response.status === 401) invalidateChatCache('/api/auth/logout', false);
+    const error = new Error(payload.error || `HTTP ${response.status}`);
+    error.status = response.status;
+    throw error;
   }
+  if (options.method && options.method !== 'GET' && /^\/api\/(chat-sessions|matters|backup|auth)/.test(path)) invalidateChatCache(path);
   return payload;
 }
 
@@ -507,6 +511,32 @@ async function ensureChatSession(seedTitle = "") {
 // Bounded, tab-local cache. SQLite remains authoritative.
 const chatCache = new Map();
 let chatLoadVersion = 0;
+const chatCacheChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('judicex.chat-invalidations') : null;
+function invalidateChatCache(path, broadcast = true) {
+  chatCache.clear();
+  ++chatLoadVersion;
+  if (path.includes('/auth/') || path.includes('/backup')) {
+    state.activeChatSessionId = '';
+    els.messageList?.replaceChildren();
+    document.body.classList.remove('has-messages');
+    try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (_) {}
+  }
+  if (broadcast) chatCacheChannel?.postMessage({path});
+}
+if (chatCacheChannel) chatCacheChannel.onmessage = ({data}) => {
+  if (typeof data?.path !== 'string') return;
+  invalidateChatCache(data.path, false);
+  if (!state.sendingChat && !pendingChatTurn) {
+    loadChatSessions().then(() => state.activeChatSessionId && loadChatSession(state.activeChatSessionId, {navigate:false})).catch(() => {});
+  }
+};
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !state.sendingChat && !pendingChatTurn) {
+    chatCache.clear();
+    loadChatSessions().then(() => state.activeChatSessionId && loadChatSession(state.activeChatSessionId, {navigate:false})).catch(() => {});
+  }
+});
+window.addEventListener('pagehide', () => chatCache.clear());
 function cacheChat(session) {
   chatCache.delete(session.id);
   chatCache.set(session.id, session);
@@ -544,6 +574,15 @@ async function loadChatSession(sessionId, options = {}) {
     if (!cached || JSON.stringify(cached) !== JSON.stringify(payload.session)) renderChatSession(payload.session, options);
   } catch (error) {
     if (version !== chatLoadVersion) return;
+    if (error.status === 404 || error.status === 401) {
+      chatCache.delete(sessionId);
+      state.activeChatSessionId = '';
+      els.messageList.replaceChildren();
+      document.body.classList.remove('has-messages');
+      try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (_) {}
+      setChatNotice('This chat is no longer available.');
+      return;
+    }
     if (!cached) throw error;
     setChatNotice('Could not refresh this chat. Showing the last loaded messages.');
   }
