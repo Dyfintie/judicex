@@ -1176,6 +1176,14 @@ async function poll(pushedState) {
   }
 }
 
+function mediaJoinErrorMessage(error) {
+  return {
+    NotAllowedError: "Allow camera and microphone access in your browser, then try again.",
+    NotFoundError: "No camera or microphone was found. Connect a device and try again.",
+    NotReadableError: "Your camera or microphone is in use by another window or app. Close it and try again.",
+  }[error?.name] || error?.message || "Could not start your camera and microphone.";
+}
+
 byId("join").addEventListener("click", async () => {
   const attempt = callAttempt;
   joining = true;
@@ -1268,12 +1276,11 @@ byId("join").addEventListener("click", async () => {
   } catch (error) {
     if (!ended && attempt === callAttempt) {
       releaseMedia();
-      status(error.name === "NotAllowedError"
-        ? "Allow camera and microphone access in your browser, then try again."
-        : error.message);
+      status(mediaJoinErrorMessage(error));
     }
   } finally {
     joining = false;
+    if (!ended && !peer && attempt === callAttempt) void poll();
   }
 });
 

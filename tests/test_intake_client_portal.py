@@ -130,6 +130,66 @@ class IntakeClientPortalTests(unittest.TestCase):
             reconnect["call_attempt"] = 2
             self.assertEqual(client.post(guest_url, json=reconnect, headers=headers).status_code, 409)
 
+    def test_reconnect_with_same_invitation_preserves_uploads_and_statements(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(
+            "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}
+        ):
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id, "profile": "land"}).json
+            guest_url = f"/api/intake/client/{room['id']}"
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            host_sdp = "v=0\r\na=candidate:1 1 UDP 1 127.0.0.1 50000 typ host\r\n"
+
+            upload = client.post(
+                guest_url,
+                headers=headers,
+                data={"action": "upload", "file": (io.BytesIO(b"Gat number 42"), "handout.txt")},
+            )
+            self.assertEqual(upload.status_code, 200)
+            share = client.post(
+                guest_url,
+                headers=headers,
+                json={"action": "turn", "consent": True, "text": "My name is Ramesh Patil.", "id": str(uuid4())},
+            )
+            self.assertEqual(share.status_code, 200)
+
+            self.assertEqual(
+                lawyer.post(lawyer_url, json={"action": "offer", "description": {"type": "offer", "sdp": host_sdp}}).status_code,
+                200,
+            )
+            self.assertEqual(
+                client.post(
+                    guest_url, headers=headers, json={"action": "answer", "description": {"type": "answer", "sdp": host_sdp}}
+                ).status_code,
+                200,
+            )
+
+            restarted = client.post(guest_url, headers=headers, json={"action": "reconnect", "call_attempt": 1})
+            self.assertEqual(restarted.status_code, 200)
+            self.assertEqual(restarted.json["call_attempt"], 2)
+            self.assertEqual(
+                lawyer.post(
+                    lawyer_url,
+                    json={"action": "offer", "call_attempt": 2, "description": {"type": "offer", "sdp": host_sdp}},
+                ).status_code,
+                200,
+            )
+            self.assertEqual(
+                client.post(
+                    guest_url,
+                    headers=headers,
+                    json={"action": "answer", "call_attempt": 2, "description": {"type": "answer", "sdp": host_sdp}},
+                ).status_code,
+                200,
+            )
+
+            lawyer_state = lawyer.get(lawyer_url).json
+            guest_state = client.get(guest_url, headers=headers).json
+            self.assertEqual(guest_state["files"], ["handout.txt"])
+            self.assertEqual([item["filename"] for item in lawyer_state["uploads"]], ["handout.txt"])
+            self.assertEqual([turn["text"] for turn in lawyer_state["turns"]], ["My name is Ramesh Patil."])
+
     def test_client_consent_enforced_for_share_and_transcribe(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
             "os.environ", {"JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only"}

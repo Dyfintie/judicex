@@ -51,6 +51,22 @@ class ClientConsultationUITests(unittest.TestCase):
         for token in ("uploadFileWithProgress", "transcriptAutoFollow", "updateClientSteps", "setStageBadge"):
             self.assertIn(token, script)
 
+    def test_video_call_join_error_messages_and_button_recovery(self):
+        with self.client.get("/intake/client") as page:
+            html = page.get_data(as_text=True)
+        self.assertIn("intake.js?v=live-review-2", html)
+
+        with self.client.get("/static/intake.js") as asset:
+            script = asset.get_data(as_text=True)
+        for token in (
+            "mediaJoinErrorMessage",
+            "NotAllowedError",
+            "NotFoundError",
+            "NotReadableError",
+            "!ended && !peer && attempt === callAttempt",
+        ):
+            self.assertIn(token, script)
+
 
 if __name__ == "__main__":
     unittest.main()
