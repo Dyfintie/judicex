@@ -81,6 +81,12 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             ),
         )
 
+    @app.after_request
+    def prevent_private_api_caching(response):
+        if request.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     @app.before_request
     def require_local_auth():
         if intake_enabled and (request.path == "/intake/client" or request.path.startswith("/api/intake/client/")):
@@ -202,10 +208,14 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
     def api_create_chat_session():
         payload = _json_payload()
         matter_id = str(payload.get("matter_id", "")).strip()
+        client_session_id = str(payload.get("client_session_id", ""))
+        if len(client_session_id) > 128:
+            return _error("Chat ID is too long.", status=400)
         with store() as memory:
             if matter_id and memory.get_matter(matter_id) is None:
                 return _error(f"Matter not found: {matter_id}", status=404)
             session = memory.create_chat_session(
+                client_session_id=client_session_id,
                 title=str(payload.get("title", "")).strip(),
                 matter_id=matter_id,
                 metadata=payload.get("metadata") if isinstance(payload.get("metadata"), dict) else None,

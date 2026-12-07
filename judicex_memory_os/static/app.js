@@ -297,6 +297,7 @@ function toggleDetails(open) {
 }
 
 async function api(path, options = {}) {
+  const securityVersion = chatSecurityVersion;
   const response = await fetch(path, {
     ...options,
     headers: options.body instanceof FormData
@@ -304,6 +305,7 @@ async function api(path, options = {}) {
       : {"Content-Type": "application/json", ...(options.headers || {})},
   });
   const payload = await response.json().catch(() => ({}));
+  if (securityVersion !== chatSecurityVersion && !path.startsWith("/api/auth/")) throw new Error("Workspace session changed. Reload before continuing.");
   if (!response.ok) {
     if (response.status === 401) invalidateChatCache('/api/auth/logout', false);
     const error = new Error(payload.error || `HTTP ${response.status}`);
@@ -476,11 +478,12 @@ function closeChatDeleteModal() {
   els.chatDeleteModal.classList.remove("flex");
 }
 
-async function createChatSession({title = "", select = true} = {}) {
+async function createChatSession({title = "", select = true, clientSessionId = crypto.randomUUID()} = {}) {
   const payload = await api("/api/chat-sessions", {
     method: "POST",
     body: JSON.stringify({
       title,
+      client_session_id: clientSessionId,
       matter_id: state.activeMatterId || "",
     }),
   });
@@ -498,24 +501,30 @@ async function createChatSession({title = "", select = true} = {}) {
   return session;
 }
 
-async function ensureChatSession(seedTitle = "") {
+async function ensureChatSession(seedTitle = "", clientSessionId = crypto.randomUUID()) {
   if (state.activeChatSessionId && state.chatSessions.some((session) => session.id === state.activeChatSessionId)) {
     return state.activeChatSessionId;
   }
   const title = seedTitle ? seedTitle.replace(/\s+/g, " ").slice(0, 70) : "New chat";
-  const session = await createChatSession({title, select: !state.sendingChat});
+  const session = await createChatSession({title, select: !state.sendingChat, clientSessionId});
   state.activeChatSessionId = session.id;
+  try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (_) {}
   return session.id;
 }
 
 // Bounded, tab-local cache. SQLite remains authoritative.
 const chatCache = new Map();
 let chatLoadVersion = 0;
+let chatSecurityVersion = 0;
 const chatCacheChannel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('judicex.chat-invalidations') : null;
 function invalidateChatCache(path, broadcast = true) {
   chatCache.clear();
   ++chatLoadVersion;
   if (path.includes('/auth/') || path.includes('/backup')) {
+    ++chatSecurityVersion;
+    pendingChatTurn = null;
+    state.chatSessions = [];
+    renderChatSessions();
     state.activeChatSessionId = '';
     els.messageList?.replaceChildren();
     document.body.classList.remove('has-messages');
@@ -601,7 +610,7 @@ function renderOlderMessagesControl(session) {
   olderMessagesObserver?.disconnect();
   if (!session.next_cursor) return;
   const button = document.createElement('button'); button.type = 'button';
-  button.className = 'mb-4 text-sm underline'; button.textContent = 'Load older messages';
+  button.className = 'mb-4 scroll-mt-20 text-sm underline'; button.textContent = 'Load older messages';
   let loading = false;
   button.onclick = async () => {
     if (loading || state.sendingChat) return;
@@ -4014,9 +4023,11 @@ async function sendChatTurn(turn) {
   setChatNotice('Sending…');
   let placeholder;
   try {
-    turn.sessionId ||= await ensureChatSession(turn.question);
+    turn.sessionId ||= await ensureChatSession(turn.question, turn.id);
+    if (turn.securityVersion !== chatSecurityVersion) return;
     if (!turn.saved) {
       await persistChatMessage('user', turn.question, {}, turn.sessionId, turn.id + ':user');
+      if (turn.securityVersion !== chatSecurityVersion) return;
       turn.saved = true;
       state.recentUserTurns.push(turn.question);
       state.recentUserTurns = state.recentUserTurns.slice(-6);
@@ -4025,17 +4036,20 @@ async function sendChatTurn(turn) {
       placeholder = appendThinkingPlaceholder();
       turn.result = await streamAnswer({question:turn.question, area:turn.area, matter_id:turn.matterId, recent_user_turns:turn.history}, placeholder);
       removePlaceholder(placeholder);
+      if (turn.securityVersion !== chatSecurityVersion) return;
       renderResult(turn.result);
     }
     await persistChatMessage('assistant', turn.result.answer || turn.result.reason || 'Response completed.',
       {status:turn.result.status || '', label:'response'}, turn.sessionId, turn.id + ':assistant');
+    if (turn.securityVersion !== chatSecurityVersion) return;
     pendingChatTurn = null;
     setChatNotice('');
     // Auxiliary workspace updates must never cause the answer to be sent twice.
-    try { await maybeCreateArtifactFromChat(turn.question, turn.result); await refreshMatterContext(); }
+    try { if (state.activeMatterId === turn.matterId) { await maybeCreateArtifactFromChat(turn.question, turn.result); await refreshMatterContext(); } }
     catch (error) { setChatNotice('Reply saved. Workspace refresh failed: ' + error.message); }
   } catch (error) {
     removePlaceholder(placeholder);
+    if (turn.securityVersion !== chatSecurityVersion) return;
     setChatNotice('Send failed: ' + error.message + ' ');
     const notice = document.getElementById('chatNotice');
     const retry = document.createElement('button'); retry.type = 'button'; retry.textContent = 'Retry';
@@ -4049,7 +4063,7 @@ els.chatForm.addEventListener('submit', async event => {
   if (state.sendingChat || pendingChatTurn) return;
   const question = els.questionInput.value.trim();
   if (!question) return;
-  pendingChatTurn = {id:crypto.randomUUID(), question, sessionId:state.activeChatSessionId,
+  pendingChatTurn = {id:crypto.randomUUID(), securityVersion:chatSecurityVersion, question, sessionId:state.activeChatSessionId,
     matterId:state.activeMatterId, area:els.areaInput.value.trim(), history:[...state.recentUserTurns]};
   els.questionInput.value = ''; resetQuestionInputHeight();
   appendMessage('user', question);

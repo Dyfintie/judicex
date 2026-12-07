@@ -1666,13 +1666,18 @@ class LegalMemoryStore:
         matter_id: str = "",
         status: str = "open",
         metadata: dict[str, Any] | None = None,
+        client_session_id: str = "",
     ) -> dict[str, Any]:
         now = self._now()
         clean_title = title.strip() or "Nuova chat"
         session_id = f"chat:{sha256_text(f'{clean_title}:{matter_id}:{now}')[:18]}"
+        if client_session_id:
+            if len(client_session_id) > 128:
+                raise ValueError("Chat ID is too long.")
+            session_id = "chat:" + sha256_text(client_session_id)
         self.conn.execute(
             """
-            INSERT INTO chat_sessions (
+            INSERT OR IGNORE INTO chat_sessions (
                 id, title, matter_id, status, metadata_json, created_at, updated_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
