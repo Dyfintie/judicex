@@ -3,7 +3,9 @@ import json
 import os
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
-    browser=p.chromium.launch(**({'executable_path': os.environ['JUDICEX_BROWSER_EXECUTABLE']} if os.environ.get('JUDICEX_BROWSER_EXECUTABLE') else {}))
+    browser_type = getattr(p, os.environ.get('JUDICEX_TEST_BROWSER', 'firefox'))
+    executable = os.environ.get('JUDICEX_BROWSER_EXECUTABLE')
+    browser = browser_type.launch(executable_path=executable)
     context=browser.new_context()
     base=os.environ.get('JUDICEX_TEST_URL', 'http://127.0.0.1:5053')
     def create(title):
@@ -42,6 +44,11 @@ with sync_playwright() as p:
     page.evaluate('(id)=>loadChatSession(id)',b)
     page.evaluate('(id)=>deleteChatSession(id)',b)
     assert page.evaluate('state.activeChatSessionId')==''
+    page.evaluate('(id)=>loadChatSession(id)',a)
+    assert page.evaluate('state.recentUserTurns.length') > 0
+    page.evaluate('invalidateChatCache("/api/auth/logout", false)')
+    assert not page.evaluate('state.recentUserTurns.length || chatCache.size')
+    assert page.locator('#messageList').inner_text() == ''
     assert not errors, errors
     context.request.delete(base+'/api/chat-sessions/'+a)
     browser.close()

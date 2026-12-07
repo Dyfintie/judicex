@@ -143,6 +143,8 @@ export JUDICEX_INTAKE_AGENT_MODEL='<model ID returned above>'
 export JUDICEX_INTAKE_WORKFLOW=langgraph
 ```
 
+Copilot waits 30 seconds for the model by default. A local model running on a laptop CPU can take longer, especially on its first request. Set `JUDICEX_INTAKE_AGENT_TIMEOUT` to a value in seconds, up to 600, such as `export JUDICEX_INTAKE_AGENT_TIMEOUT=180`.
+
 Use fictional consultation details when using the demo with a hosted model. The proxy receives transcript text. Whisper processes microphone audio locally. Local form suggestions and follow-ups are available while the model is processing or if the proxy is unavailable. [CLIProxyAPI sign-in instructions](https://help.router-for.me/docker/docker)
 
 ### Manual transcript rehearsal

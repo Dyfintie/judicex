@@ -34,6 +34,11 @@ class ChatCacheTests(unittest.TestCase):
         response = client.get('/api/chat-sessions/' + first['id'])
         self.assertEqual(response.headers['Cache-Control'], 'no-store')
         self.assertEqual(client.post('/api/chat-sessions', json={'client_session_id':'x'*129}).status_code, 400)
+        self.assertEqual(client.post('/api/chat-sessions', json={'client_session_id': None}).status_code, 400)
+        matter = self.store.create_matter(title='Fictional separate matter')
+        self.assertEqual(client.post('/api/chat-sessions', json={
+            'client_session_id': 'turn-123', 'matter_id': matter['id'],
+        }).status_code, 409)
 
     def test_pagination_and_session_scope(self):
         ids = [self.store.add_chat_message(self.session, 'user', str(i))['id'] for i in range(125)]

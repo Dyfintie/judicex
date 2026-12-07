@@ -417,5 +417,28 @@ class IntakeClientPortalTests(unittest.TestCase):
             self.assertEqual(list(provider.stream_chat("test", [])), ["The invoice includes ", "the amount."])
 
 
+class IntakeAgentTimeoutTests(unittest.TestCase):
+    def test_timeout_defaults_to_30_seconds_and_accepts_a_valid_override(self):
+        from judicex_memory_os.intake_agent import make_intake_agent
+
+        base = {"JUDICEX_INTAKE_AGENT_URL": "http://127.0.0.1:9/v1", "JUDICEX_INTAKE_AGENT_MODEL": "demo"}
+        for value, expected in (("", 30), ("180", 180.0), ("abc", 30), ("0", 30), ("9999", 30)):
+            with self.subTest(value=value), patch.dict("os.environ", {**base, "JUDICEX_INTAKE_AGENT_TIMEOUT": value}):
+                self.assertEqual(make_intake_agent().client.timeout, expected)
+
+    def test_proxy_and_timeout_are_applied_to_the_same_agent(self):
+        from judicex_memory_os.intake_agent import make_intake_agent
+
+        with patch.dict("os.environ", {
+            "JUDICEX_INTAKE_AGENT_URL": "http://100.64.0.1:8318/v1",
+            "JUDICEX_INTAKE_AGENT_MODEL": "demo",
+            "JUDICEX_INTAKE_AGENT_HTTP_PROXY": "http://127.0.0.1:1055",
+            "JUDICEX_INTAKE_AGENT_TIMEOUT": "90",
+        }), patch("judicex_memory_os.llm_provider.build_opener") as build_opener:
+            agent = make_intake_agent()
+            self.assertIs(agent.client.opener, build_opener.return_value)
+            self.assertEqual(agent.client.timeout, 90)
+
+
 if __name__ == "__main__":
     unittest.main()

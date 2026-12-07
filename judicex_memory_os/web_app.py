@@ -970,7 +970,7 @@ def create_app(*, db_path: str | Path, default_model: str = "", default_area: st
             if file_format == "pdf":
                 return _pdf_response(title, content)
             if file_format == "md":
-                return _text_download_response(title, content, extension="md", mimetype="text/markdown; charset=utf-8")
+                return _text_download_response(title, content, extension="md", mimetype="text/markdown")
             return _text_download_response(title, content)
 
     @app.get("/api/matter-documents/<path:document_id>/edits")
@@ -1673,7 +1673,7 @@ def _text_download_response(
     *,
     as_attachment: bool = True,
     extension: str = "txt",
-    mimetype: str = "text/plain; charset=utf-8",
+    mimetype: str = "text/plain",  # Werkzeug appends charset=utf-8 to text/* types
 ):
     data = io.BytesIO(str(content or "").encode("utf-8"))
     return send_file(
@@ -2173,7 +2173,7 @@ def _review_csv_response(review: dict[str, Any]):
     data = io.BytesIO(output.getvalue().encode("utf-8-sig"))
     return send_file(
         data,
-        mimetype="text/csv; charset=utf-8",
+        mimetype="text/csv",
         as_attachment=True,
         download_name=_safe_filename(review.get("title", "table"), "csv"),
     )
