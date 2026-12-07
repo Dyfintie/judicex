@@ -157,6 +157,29 @@ class IntakeDraftPersistenceTests(unittest.TestCase):
         self.assertIn(f"Client name: {summary}", doc["content"])
         self.assertEqual(doc["metadata"]["source_references"]["client"]["summary"], summary)
 
+    def test_saved_draft_only_calls_checked_suggestions_confirmed(self):
+        self.assertEqual(self.share("My name is Asha Rao.").status_code, 200)
+        self.assertEqual(self.share("I sent the invoice to Northstar Studio.").status_code, 200)
+        self.lawyer.post(self.lawyer_room, json={"action": "end"})
+        fields = {"client": "Asha Rao", "other_party": "Northstar Studio", "amount": "", "sent_date": "", "due_date": ""}
+        saved = self.lawyer.post(self.lawyer_room, json={
+            "action": "save", "fields": fields, "checked": ["client", "not_a_field"], "notes": "",
+        })
+        self.assertEqual(saved.status_code, 200)
+        with self.lawyer.get(f"/api/matter-documents/{saved.json['saved']}/download") as download:
+            self.assertEqual(download.headers["Content-Type"], "text/plain; charset=utf-8")
+            content = download.get_data(as_text=True)
+        self.assertIn("Client name: Confirmed suggestion from statement 1", content)
+        self.assertIn("Other party: Suggestion kept, not marked checked, from statement 2", content)
+        references = self.lawyer.get(
+            f"/api/matter-documents/{saved.json['saved']}"
+        ).json["document"]["metadata"]["source_references"]
+        self.assertTrue(references["client"]["checked"])
+        self.assertFalse(references["other_party"]["checked"])
+        for bad in ("client", [1], {"client": True}):
+            response = self.lawyer.post(self.lawyer_room, json={"action": "save", "fields": fields, "checked": bad})
+            self.assertEqual(response.status_code, 400)
+
     def test_save_validation_authorization_and_error_handling(self):
         self.assertEqual(self.share("My name is Asha Rao.").status_code, 200)
         fields = {"client": "Asha Rao", "other_party": "", "amount": "", "sent_date": "", "due_date": ""}

@@ -247,7 +247,12 @@ function updateReviewStates() {
       conflicting: "Needs review",
     }[state];
     entry.check.textContent = verified ? "Undo" : "Check";
+    entry.check.setAttribute("aria-label", `${verified ? "Undo check of" : "Check"} ${entry.label}`);
     entry.check.setAttribute("aria-pressed", String(verified));
+    const prompt = !entry.conflict ? "" : verified
+      ? `Checked as ${entry.input.value} against the source.`
+      : "The statements disagree. Check the source and enter the confirmed value.";
+    entry.evidence.textContent = [entry.citations, prompt, ...entry.hints].filter(Boolean).join(" — ");
     entry.check.disabled = !entry.input.value.trim();
     entry.reset.hidden = entry.status !== "suggested" || entry.input.value === entry.suggestion;
   }
@@ -306,7 +311,10 @@ function updateForm(state) {
       reset.textContent = "Use suggestion";
       row.append(heading, controls, evidence, candidates, reset);
       byId("form").append(row);
-      const entry = { row, input, evidence, badge, check, candidates, reset, verified: "", status: field.status, values: "" };
+      const entry = {
+        row, input, evidence, badge, check, candidates, reset, verified: "", status: field.status, values: "",
+        label: field.label.toLowerCase(), citations: "", conflict: false, hints: [],
+      };
       input.addEventListener("input", () => {
         input.dataset.edited = "true";
         entry.verified = "";
@@ -326,7 +334,7 @@ function updateForm(state) {
       formInputs.set(key, entry);
     }
     const entry = formInputs.get(key);
-    const { input, evidence } = entry;
+    const { input } = entry;
     const values = field.candidates.map(({ value }) => value).sort().join("\n");
     if (entry.values !== values && field.status === "conflicting") entry.verified = "";
     entry.values = values;
@@ -337,11 +345,10 @@ function updateForm(state) {
       const source = turns.length === 1 ? "statement" : "statements";
       return `${value} (${source} ${turns.join(", ")}): “${quote}”`;
     });
-    const hints = field.hints.map(({ turn, text }) => `Statement ${turn}: ${text}`);
-    const prompt = citations.length > 1
-      ? "The statements disagree. Check the source and enter the confirmed value."
-      : "";
-    evidence.textContent = [citations.join(" · "), prompt, ...hints].filter(Boolean).join(" — ");
+    // updateReviewStates() renders these, so the conflict prompt follows the field's checked state.
+    entry.citations = citations.join(" · ");
+    entry.conflict = citations.length > 1;
+    entry.hints = field.hints.map(({ turn, text }) => `Statement ${turn}: ${text}`);
     const choices = field.status === "conflicting" ? field.candidates : [];
     const signature = JSON.stringify(choices);
     if (entry.candidates.dataset.content !== signature) {
@@ -1385,6 +1392,8 @@ if (lawyer) {
         body: JSON.stringify({ matter_id: matterId, profile: intakeProfile?.value || "invoice" }),
       });
       room = result.id;
+      // Keep the room (never the client key) in the lawyer's URL so a reload rejoins it.
+      history.replaceState(null, "", `${location.pathname}${location.search}#room=${encodeURIComponent(room)}`);
       const client = new URL("/intake/client", location.origin);
       client.hash = new URLSearchParams({ room, key: result.invite }).toString();
       byId("invite").value = client;
@@ -1414,8 +1423,9 @@ if (lawyer) {
     byId("save").disabled = true;
     try {
       const fields = Object.fromEntries([...formInputs].map(([key, { input }]) => [key, input.value]));
+      const checked = [...formInputs].filter(([, entry]) => isFieldChecked(entry)).map(([key]) => key);
       const result = await roomRequest({
-        action: "save", matter_id: matterSelect.value || undefined, fields, notes: byId("notes").value,
+        action: "save", matter_id: matterSelect.value || undefined, fields, checked, notes: byId("notes").value,
       });
       byId("saved").href = `/api/matter-documents/${encodeURIComponent(result.saved)}/download`;
       byId("saved").hidden = false;
@@ -1428,6 +1438,12 @@ if (lawyer) {
     }
   });
 } else if (room && invite) {
+  // Opening a different invitation in this tab only changes the hash, so reload into that room.
+  window.addEventListener("hashchange", () => {
+    const invitation = new URLSearchParams(location.hash.slice(1));
+    if (invitation.get("room") && invitation.get("key")
+      && (invitation.get("room") !== room || invitation.get("key") !== invite)) location.reload();
+  });
   byId("consent").addEventListener("change", () => {
     updateClientActions();
     updateClientSteps({ files: new Array(byId("files")?.childElementCount || 0), ended });

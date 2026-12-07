@@ -20,11 +20,24 @@ COPILOT_PROMPT = (
 )
 
 
+DEFAULT_TIMEOUT = 30
+
+
+def _agent_timeout():
+    """Seconds to wait for the intake model. Slow local CPU models can need more than the default."""
+    raw = os.getenv("JUDICEX_INTAKE_AGENT_TIMEOUT", "").strip()
+    try:
+        value = float(raw)
+    except ValueError:
+        return DEFAULT_TIMEOUT
+    return value if 1 <= value <= 600 else DEFAULT_TIMEOUT
+
+
 class IntakeAgent:
-    def __init__(self, url, model, key):
+    def __init__(self, url, model, key, timeout=DEFAULT_TIMEOUT):
         self.model = model
         self.client = OpenAICompatibleClient(
-            base_url=url, api_key=key, provider_label="Intake model", api_key_required=False, timeout=30,
+            base_url=url, api_key=key, provider_label="Intake model", api_key_required=False, timeout=timeout,
         )
 
     def request(self, prompt, data):
@@ -107,4 +120,4 @@ def make_intake_agent():
     model = os.getenv("JUDICEX_INTAKE_AGENT_MODEL", "").strip()
     if not (base_url and model):
         return None
-    return IntakeAgent(base_url, model, os.getenv("JUDICEX_INTAKE_AGENT_KEY", ""))
+    return IntakeAgent(base_url, model, os.getenv("JUDICEX_INTAKE_AGENT_KEY", ""), timeout=_agent_timeout())

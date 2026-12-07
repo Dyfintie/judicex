@@ -51,8 +51,13 @@ def _load_speech_model():
         return WhisperModel("base.en", **options)
 
 
-def _build_source_references(form, reviewed_fields, unresolved_fields, field_spec):
-    """Build per-field source reference summaries and structured metadata for saved drafts."""
+def _build_source_references(form, reviewed_fields, unresolved_fields, field_spec, checked_fields=None):
+    """Build per-field source reference summaries and structured metadata for saved drafts.
+
+    ``checked_fields`` lists the fields the lawyer marked Checked. When it is given, a suggestion the
+    lawyer kept without checking is labelled as such instead of "Confirmed". ``None`` keeps the
+    older behaviour for callers that do not send check state.
+    """
     lines = []
     references = {}
     for key, (label, _, _) in field_spec.items():
@@ -83,7 +88,9 @@ def _build_source_references(form, reviewed_fields, unresolved_fields, field_spe
             cand = candidates[0]
             turns_str = ", ".join(str(t) for t in cand["turns"])
             noun = "statement" if len(cand["turns"]) == 1 else "statements"
-            if final_value == cand["value"]:
+            if final_value == cand["value"] and checked_fields is not None and key not in checked_fields:
+                summary = f"Suggestion kept, not marked checked, from {noun} {turns_str} (“{cand['quote']}”)"
+            elif final_value == cand["value"]:
                 summary = f"Confirmed suggestion from {noun} {turns_str} (“{cand['quote']}”)"
             else:
                 summary = f"Corrected by lawyer to “{final_value}” (extracted “{cand['value']}” from {noun} {turns_str})"
@@ -103,15 +110,16 @@ def _build_source_references(form, reviewed_fields, unresolved_fields, field_spe
             "candidates": candidates,
             "hints": hints,
             "summary": summary,
+            **({"checked": key in checked_fields} if checked_fields is not None else {}),
         }
     return lines, references
 
 
-def _draft_report(room, form, fields, notes, *, reviewed):
+def _draft_report(room, form, fields, notes, *, reviewed, checked=None):
     title, field_spec = INTAKE_PROFILES[room["profile"]]
     unresolved = [key for key in field_spec if not fields[key].strip()]
     values = {key: fields[key].strip() or "Pending" for key in field_spec}
-    source_lines, references = _build_source_references(form, values, unresolved, field_spec)
+    source_lines, references = _build_source_references(form, values, unresolved, field_spec, checked)
     label = "lawyer-reviewed draft" if reviewed else "fictional call-end draft for lawyer review"
     lines = [f"{title} intake — {label}", ""]
     if not reviewed:
@@ -489,8 +497,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     abort(400, "Limit notes to 2,000 characters.")
                 if not any(value.strip() for key, value in fields.items() if key in field_spec) and not notes:
                     abort(400, "Add a reviewed value or note.")
+                checked = payload.get("checked")
+                if checked is not None and (
+                    not isinstance(checked, list) or any(not isinstance(key, str) for key in checked)
+                ):
+                    abort(400, "Send the checked fields as a list of field names.")
+                checked = None if checked is None else {key for key in checked if key in field_spec}
                 review_form = advance(review_state(room))["form"]
-                content, metadata = _draft_report(room, review_form, fields, notes, reviewed=True)
+                content, metadata = _draft_report(room, review_form, fields, notes, reviewed=True, checked=checked)
                 with store() as memory:
                     if memory.get_matter(room["matter_id"]) is None:
                         abort(409, "The matter could not save the intake.")
