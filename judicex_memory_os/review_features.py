@@ -135,3 +135,21 @@ def register_features(bp, store_factory):
             matter(store,matter_id); draft=store.get_generated_artifact(draft_id)
             if not draft or draft['matter_id']!=matter_id: raise NotFound('Draft not found.')
             return jsonify(draft)
+
+    @bp.route('/api/matter-review/<matter_id>/changes',methods=['GET','POST'])
+    def changes(matter_id):
+        import hashlib
+        with store_factory() as store:
+            matter(store,matter_id)
+            documents=[dict(r) for r in store.conn.execute('SELECT id,title,content FROM matter_documents WHERE matter_id=?',(matter_id,))]
+            facts=[dict(r) for r in store.conn.execute('SELECT id,text,source_quote,document_id FROM matter_facts WHERE matter_id=?',(matter_id,))]
+            current={r['id']:hashlib.sha256(json.dumps(r,sort_keys=True).encode()).hexdigest() for r in documents+facts}
+            previous=records(store,matter_id,'checkpoint'); baseline=previous[-1]['snapshot'] if previous else {}
+            items=[dict(r,change='added' if r['id'] not in baseline else 'updated') for r in documents+facts if current[r['id']]!=baseline.get(r['id'])]
+            # Only a snapshot actually shown by GET may be acknowledged.
+            if request.method=='POST':
+                data=payload(); snapshot=data.get('snapshot')
+                if not isinstance(snapshot,dict) or snapshot!=current: raise BadRequest('Matter changed since this brief loaded. Refresh before marking reviewed.')
+                save(store,matter_id,'checkpoint',dict(snapshot=current,reviewer=field(data,'reviewer',200)))
+            for item in items: item.pop('content',None)
+            return jsonify(items=items,removed=[key for key in baseline if key not in current],snapshot=current,last_reviewed=previous[-1]['created_at'] if previous else None)
