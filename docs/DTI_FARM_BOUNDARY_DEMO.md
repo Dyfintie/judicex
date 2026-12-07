@@ -2,6 +2,8 @@
 
 **Eight minutes.** A farmer describes a boundary problem over a call. Judicex turns his spoken answers into a consultation draft while the lawyer checks what is missing and where each suggested value came from. The farmer never has to type his answers into a form.
 
+Give both performers the [word-for-word actor script](DTI_FARM_BOUNDARY_SCRIPT.md). It includes the WhatsApp reveal and what to say when a caption or connection needs a second try.
+
 ## The case
 
 Ramesh Patil farms a plot in fictional **Lotus village, Maharashtra**. He says a neighbour moved a fence inward. He first noticed it on **18 November 2026**. His papers identify his plot as **Gat number 42**. He wants someone to measure the field so he can understand where the boundary is. He has one sample handout and no measurement report.

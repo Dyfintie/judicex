@@ -1,7 +1,10 @@
 import io
 import tempfile
 import unittest
+import wave
 from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -9,6 +12,65 @@ from judicex_memory_os.web_app import create_app
 
 
 class IntakeLawyerWorkspaceE2ETests(unittest.TestCase):
+    def test_farm_whatsapp_sends_once_after_call_end(self):
+        sent = Event()
+
+        def submit_report(*args):
+            sent.set()
+            return "submitted"
+
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+            "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",
+            "JUDICEX_INTAKE_WHATSAPP_TO": "15550000123@s.whatsapp.net",
+            "JUDICEX_INTAKE_AGENT_URL": "",
+        }), patch("judicex_memory_os.intake.send_intake_report", side_effect=submit_report) as send:
+            app = create_app(db_path=Path(folder) / "farm.db")
+            lawyer, client = app.test_client(), app.test_client()
+            lawyer.post("/api/auth/login", json={"password": "demo-only"})
+            matter = lawyer.post("/api/matters", json={"title": "Fictional farm dispute"}).json["matter"]
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter["id"], "profile": "land"}).json
+            review = f"/api/intake/rooms/{room['id']}"
+            guest = f"/api/intake/client/{room['id']}"
+            headers = {"Authorization": f"Bearer {room['invite']}"}
+            end = {"action": "end", "whatsapp_draft": {"fields": {"parcel": "42"}, "notes": "Checked the handout."}}
+            self.assertEqual(client.post(guest, headers=headers, json=end).status_code, 403)
+            self.assertNotIn("whatsapp_status", client.get(guest, headers=headers).json)
+            for caller, route, auth, signal in ((lawyer, review, {}, "offer"), (client, guest, headers, "answer")):
+                self.assertEqual(caller.post(route, headers=auth, json={
+                    "action": signal, "description": {
+                        "type": signal, "sdp": "a=candidate:1 1 UDP 1 127.0.0.1 12345 typ host",
+                    },
+                }).status_code, 200)
+                self.assertEqual(caller.post(route, headers=auth, json={
+                    "action": "caption_consent", "enabled": True,
+                }).status_code, 200)
+
+            self.assertEqual(lawyer.post(review, json=end).status_code, 200)
+            self.assertEqual(lawyer.get(review).json["whatsapp_status"], "waiting")
+            send.assert_not_called()
+            audio = io.BytesIO()
+            with wave.open(audio, "wb") as wav:
+                wav.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+                wav.writeframes(b"\x00" * 320)
+            last_caption = "I first noticed it on 18 November 2026."
+            with patch("judicex_memory_os.intake.speech_model") as model:
+                model.return_value.transcribe.return_value = ([SimpleNamespace(text=last_caption)], {})
+                self.assertEqual(client.post(
+                    guest + "/caption", headers=headers, data=audio.getvalue(), content_type="audio/wav",
+                ).status_code, 200)
+            lawyer.post(review, json={"action": "caption_finished"})
+            client.post(guest, headers=headers, json={"action": "caption_finished"})
+            self.assertTrue(sent.wait(2))
+            self.assertEqual(lawyer.post(review, json=end).status_code, 200)
+            send.assert_called_once()
+            recipient, call_id, report = send.call_args.args
+            self.assertEqual((recipient, call_id), ("15550000123@s.whatsapp.net", room["id"]))
+            self.assertIn("Gat or survey number: 42", report)
+            self.assertIn("First noticed on: 18 November 2026", report)
+            self.assertIn(f"Client: {last_caption}", report)
+            self.assertIn("Checked the handout.", report)
+            self.assertIn("Source references", report)
+
     def test_farm_boundary_profile_conflict_and_reviewed_draft(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
             "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",

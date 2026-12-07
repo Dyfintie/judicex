@@ -93,6 +93,17 @@ export JUDICEX_INTAKE_WORKFLOW=langgraph
 
 Restart the demo from that shell. [LangGraph Graph API](https://docs.langchain.com/oss/python/langgraph/graph-api)
 
+### Send the farm draft to your WhatsApp
+
+Use the local WhatsApp MCP daemon with your own paired account and a direct self-chat. The daemon must be running on the Judicex host at `127.0.0.1:8787`, with its default `~/.whatsapp-mcp/transfers/uploads` directory. Keep the demo login enabled and sign in as the lawyer. Set the following on the Judicex server and restart it. Replace the example with your country code and phone number.
+
+```bash
+export JUDICEX_INTAKE_WHATSAPP_TO='919876543210@s.whatsapp.net'
+curl --noproxy '*' -fsS http://127.0.0.1:8787/readyz
+```
+
+Use fictional case details and select **End call & send to WhatsApp** from the lawyer screen. After the final captions finish, the daemon sends one text document with the six form fields, statements or transcript, notes, upload names and source references. Make corrections and enter notes before using the send button. The lawyer can then save the reviewed draft to the matter. The regular **End call** button is available for rehearsals without WhatsApp. [Actor script](DTI_FARM_BOUNDARY_SCRIPT.md)
+
 ## Present both views
 
 ### Live transcription and form filling

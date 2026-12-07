@@ -82,9 +82,15 @@
           <button id="camera" class="secondary" disabled aria-pressed="false">Turn camera off</button>
           <button id="play-remote" class="secondary" hidden>Play remote audio and video</button>
           <button id="end" class="danger" disabled>End call</button>
+          {% if role == "lawyer" %}
+          <button id="end-whatsapp" class="danger" hidden disabled>End call &amp; send to WhatsApp</button>
+          {% endif %}
         </div>
       </div>
       <p class="call-status" id="status" role="status" aria-live="polite"></p>
+      {% if role == "lawyer" %}
+      <p class="call-status" id="whatsapp-status" role="status" aria-live="polite" hidden></p>
+      {% endif %}
     </section>
 
     {% if role == "lawyer" %}

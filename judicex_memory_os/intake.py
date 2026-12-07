@@ -15,14 +15,15 @@ from functools import lru_cache
 from hashlib import sha256
 from pathlib import Path
 from secrets import compare_digest, token_urlsafe
-from threading import Lock
+from threading import Lock, Timer
 from time import monotonic, time
 from zipfile import BadZipFile
 
-from flask import Response, abort, jsonify, render_template, request
+from flask import Response, abort, jsonify, render_template, request, session
 
 from .intake_agent import make_intake_agent
 from .intake_extraction import INTAKE_PROFILES
+from .intake_whatsapp import send_intake_report, whatsapp_recipient
 from .intake_workflow import build_langgraph_runner, run_intake
 
 
@@ -90,6 +91,34 @@ def _build_source_references(form, reviewed_fields, unresolved_fields, field_spe
     return lines, references
 
 
+def _draft_report(room, form, fields, notes, *, reviewed):
+    title, field_spec = INTAKE_PROFILES[room["profile"]]
+    unresolved = [key for key in field_spec if not fields[key].strip()]
+    values = {key: fields[key].strip() or "Pending" for key in field_spec}
+    source_lines, references = _build_source_references(form, values, unresolved, field_spec)
+    label = "lawyer-reviewed draft" if reviewed else "fictional call-end draft for lawyer review"
+    lines = [f"{title} intake — {label}", ""]
+    if not reviewed:
+        lines.extend([f"Matter: {room['matter']['title']}", "Confirm suggestions against the transcript and evidence.", ""])
+        for index, key in enumerate(field_spec):
+            if key not in unresolved and form[key]["status"] == "suggested" and values[key] == form[key]["value"]:
+                source_lines[index] = source_lines[index].replace("Confirmed suggestion", "Suggested", 1)
+    lines.extend(f"{field_spec[key][0]}: {value}" for key, value in values.items())
+    uploads = [upload["filename"] for upload in room["uploads"]]
+    lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files", *(uploads or ["No files uploaded."])])
+    live = any(turn.get("caption") for turn in room["turns"])
+    statements = [
+        f"{number}. " + (f"{turn.get('speaker', 'client').capitalize()}: " if live else "") + turn["text"]
+        for number, turn in enumerate(room["turns"], 1)
+    ]
+    lines.extend(["", "Consultation transcript" if live else "Client statements", *(statements or ["No statements shared."])])
+    lines.extend(["", "Source references", *source_lines])
+    return "\n".join(lines), {
+        "reviewed_fields": values, "unresolved_fields": unresolved, "lawyer_notes": notes,
+        "uploaded_files": uploads, "source_references": references,
+    }
+
+
 def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachment_text=None):
     from docx.opc.exceptions import OpcError
     from PIL import UnidentifiedImageError
@@ -98,8 +127,36 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
     advance = build_langgraph_runner() if use_langgraph else run_intake
     agent = make_intake_agent()
     agent_pool = ThreadPoolExecutor(max_workers=2) if agent else None
+    whatsapp_to = whatsapp_recipient(os.getenv("JUDICEX_INTAKE_WHATSAPP_TO", "").strip())
+    whatsapp_pool = ThreadPoolExecutor(max_workers=2) if whatsapp_to else None
     rooms = {}
     lock = Lock()
+
+    def deliver_report(room, content):
+        try:
+            result = send_intake_report(whatsapp_to, room["id"], content)
+        except Exception as error:
+            app.logger.warning("Intake WhatsApp report failed (%s)", type(error).__name__)
+            result = "unknown"
+        with lock:
+            room["whatsapp_status"] = result
+
+    def finish_call(room):
+        room.update(ended=True, closing_at=None)
+        draft = room.pop("whatsapp_draft", None)
+        if draft is None:
+            return
+        form = advance(review_state(room))["form"]
+        fields = {key: field["value"] for key, field in form.items()}
+        fields.update(draft["fields"])
+        content, _ = _draft_report(room, form, fields, draft["notes"], reviewed=False)
+        room["whatsapp_status"] = "sending"
+        whatsapp_pool.submit(deliver_report, room, content)
+
+    def finish_after_deadline(room):
+        with lock:
+            if room["closing_at"]:
+                finish_call(room)
 
     def room_for(room_id, role):
         room = rooms.get(room_id)
@@ -111,8 +168,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             if not compare_digest(provided, expected):
                 abort(404, "Intake room expired or was not found.")
         if room["closing_at"] and monotonic() >= room["closing_at"]:
-            room["ended"] = True
-            room["closing_at"] = None
+            finish_call(room)
         return room
 
     def review_state(room):
@@ -126,8 +182,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                         or not all(room["caption_consent"].values())):
                     room["agent_running"] = False
                     if room["closing_at"] and len(room["caption_finished"]) == 2:
-                        room["closing_at"] = None
-                        room["ended"] = True
+                        finish_call(room)
                     return
                 consent_revision = room["consent_revision"]
                 room["agent_revision"] = revision
@@ -202,7 +257,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             room_id = token_urlsafe(18)
             invite = token_urlsafe(24)
             rooms[room_id] = {
-                "matter_id": matter_id, "matter": matter_info, "profile": profile, "invite": invite, "expires": now + 7200,
+                "id": room_id, "matter_id": matter_id, "matter": matter_info, "profile": profile,
+                "invite": invite, "expires": now + 7200, "whatsapp_status": "",
                 "turns": [], "uploads": [], "upload_fingerprints": set(), "offer": None, "answer": None,
                 "call_attempt": 1, "ended": False, "saved": None,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
@@ -219,6 +275,10 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
         with lock:
             room = room_for(room_id, role)
+            can_send_whatsapp = (
+                role == "lawyer" and bool(whatsapp_to) and room["profile"] == "land"
+                and session.get("judicex_authenticated") is True
+            )
             if request.method == "GET":
                 data = {key: room[key] for key in ("offer", "answer", "call_attempt", "ended", "profile")}
                 data["files"] = [upload["filename"] for upload in room["uploads"]]
@@ -238,6 +298,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                         advance(review_state(room)), uploads=uploads,
                         agent_status=room["agent_status"], matter=room["matter"],
                         field_order=list(INTAKE_PROFILES[room["profile"]][1]),
+                        whatsapp_enabled=can_send_whatsapp,
+                        whatsapp_status=room["whatsapp_status"],
                     )
                 return jsonify(data)
 
@@ -248,11 +310,33 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             action = payload.get("action") or request.form.get("action")
             signal = "offer" if role == "lawyer" else "answer"
             if action == "end":
+                draft = payload.get("whatsapp_draft")
+                if draft is not None:
+                    if not can_send_whatsapp:
+                        abort(403, "WhatsApp delivery is unavailable for this consultation.")
+                    if room["whatsapp_status"]:
+                        return jsonify(ok=True)
+                    if room["ended"] or room["closing_at"]:
+                        abort(409, "Choose WhatsApp delivery before ending the call.")
+                    fields = draft.get("fields") if isinstance(draft, dict) else None
+                    notes = draft.get("notes", "") if isinstance(draft, dict) else None
+                    field_spec = INTAKE_PROFILES[room["profile"]][1]
+                    if not isinstance(fields, dict) or any(
+                        key not in field_spec or not isinstance(value, str) or len(value) > 250
+                        for key, value in fields.items()
+                    ) or not isinstance(notes, str) or len(notes) > 2000:
+                        abort(400, "Review the fields and notes before ending the call.")
+                    room["whatsapp_draft"] = {"fields": fields, "notes": notes.strip()}
+                    room["whatsapp_status"] = "waiting"
                 if not room["ended"] and all(room["caption_consent"].values()) and room["answer"]:
                     if room["closing_at"] is None:
                         room["closing_at"] = monotonic() + 12
+                        if draft is not None:
+                            timer = Timer(12, finish_after_deadline, (room,))
+                            timer.daemon = True
+                            timer.start()
                 else:
-                    room["ended"] = True
+                    finish_call(room)
             elif room["ended"] and action != "save":
                 abort(409, "This call has ended.")
             elif action == "caption_consent":
@@ -266,8 +350,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if room["closing_at"]:
                     room["caption_finished"].add(role)
                     if len(room["caption_finished"]) == 2 and not room["agent_running"]:
-                        room["closing_at"] = None
-                        room["ended"] = True
+                        finish_call(room)
             elif action == "reconnect":
                 if room["closing_at"]:
                     abort(409, "The call is ending.")
@@ -351,7 +434,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 requested_matter = payload.get("matter_id")
                 if requested_matter is not None and str(requested_matter).strip() != room["matter_id"]:
                     abort(400, "Selected matter does not match this consultation room.")
-                title, field_spec = INTAKE_PROFILES[room["profile"]]
+                _, field_spec = INTAKE_PROFILES[room["profile"]]
                 fields = payload.get("fields")
                 if not isinstance(fields, dict):
                     abort(400, "Send the reviewed intake fields.")
@@ -365,26 +448,8 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     abort(400, "Limit notes to 2,000 characters.")
                 if not any(value.strip() for key, value in fields.items() if key in field_spec) and not notes:
                     abort(400, "Add a reviewed value or note.")
-                reviewed_fields = {key: fields[key].strip() or "Pending" for key in field_spec}
-                unresolved_fields = [key for key in field_spec if not fields[key].strip()]
                 review_form = advance(review_state(room))["form"]
-                source_lines, source_references = _build_source_references(review_form, reviewed_fields, unresolved_fields, field_spec)
-                lines = [f"{title} intake — lawyer-reviewed draft", ""]
-                lines.extend(f"{label}: {reviewed_fields[key]}" for key, (label, _, _) in field_spec.items())
-                lines.extend(["", "Lawyer notes", notes or "No notes added.", "", "Uploaded files"])
-                lines.extend([upload["filename"] for upload in room["uploads"]] or ["No files uploaded."])
-                live_transcript = any(turn.get("caption") for turn in room["turns"])
-                lines.extend(["", "Consultation transcript" if live_transcript else "Client statements"])
-                statements = [
-                    f"{number}. " + (
-                        f"{turn.get('speaker', 'client').capitalize()}: {turn['text']}"
-                        if live_transcript else turn["text"]
-                    )
-                    for number, turn in enumerate(room["turns"], 1)
-                ]
-                lines.extend(statements or ["No statements shared."])
-                lines.extend(["", "Source references", *source_lines])
-                content = "\n".join(lines)
+                content, metadata = _draft_report(room, review_form, fields, notes, reviewed=True)
                 with store() as memory:
                     if memory.get_matter(room["matter_id"]) is None:
                         abort(409, "The matter could not save the intake.")
@@ -398,14 +463,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                         result = memory.add_matter_document(
                             room["matter_id"], document_id=document_id,
                             title="Reviewed client intake", kind="draft", content=content,
-                            metadata={
-                                "intake_room": room_id,
-                                "reviewed_fields": reviewed_fields,
-                                "unresolved_fields": unresolved_fields,
-                                "lawyer_notes": notes,
-                                "uploaded_files": [upload["filename"] for upload in room["uploads"]],
-                                "source_references": source_references,
-                            },
+                            metadata={"intake_room": room_id, **metadata},
                         )
                         if not result.get("document"):
                             abort(409, "The matter could not save the intake.")

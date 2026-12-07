@@ -1,5 +1,6 @@
 const byId = (id) => document.getElementById(id);
 const reconnect = byId("reconnect");
+const endWhatsApp = byId("end-whatsapp");
 const role = document.body.dataset.role;
 const lawyer = role === "lawyer";
 const status = (text) => { byId("status").textContent = text; };
@@ -37,6 +38,8 @@ let previewRequest;
 let activeLawyerPane = "review";
 let copilotUnread = 0;
 let clientShared = false;
+let whatsappTimer;
+let endingCall = false;
 
 function setLawyerPane(pane) {
   if (!lawyer) return;
@@ -548,8 +551,34 @@ function stopCall() {
   }
   byId("join").disabled = true;
   byId("end").disabled = true;
+  if (endWhatsApp) endWhatsApp.disabled = true;
   if (reconnect) reconnect.disabled = true;
   status(lawyer ? "Call ended. Review the draft and save it to the matter." : "The consultation has ended. Your lawyer can now review and save the draft.");
+}
+
+function showWhatsAppStatus(state) {
+  const notice = byId("whatsapp-status");
+  if (!notice || !state.whatsapp_status) return;
+  notice.hidden = false;
+  const result = state.whatsapp_status;
+  notice.textContent = {
+    waiting: "WhatsApp will send the fictional draft after the final captions finish.",
+    sending: "Sending the fictional draft to the configured WhatsApp chat…",
+    submitted: "Draft submitted to WhatsApp. Check your chat for the document.",
+    acknowledged: "WhatsApp acknowledged the draft. Check your chat for the document.",
+    delivered: "Draft delivered to WhatsApp.",
+    read: "Draft delivered to WhatsApp.",
+    failed: "WhatsApp could not send the draft. You can still save and download it.",
+  }[result] ?? "WhatsApp could not confirm the send. Check your chat before trying again.";
+  if (state.ended && result === "sending") {
+    whatsappTimer = setTimeout(async () => {
+      try {
+        showWhatsAppStatus(await roomRequest());
+      } catch {
+        showWhatsAppStatus({ whatsapp_status: "unknown" });
+      }
+    }, 1500);
+  }
 }
 
 function releaseMedia() {
@@ -885,6 +914,9 @@ async function poll() {
     if (lawyer) {
       syncRoomMatter?.(state.matter);
       updateForm(state);
+      showWhatsAppStatus(state);
+      endWhatsApp.hidden = !state.whatsapp_enabled;
+      endWhatsApp.disabled = endingCall || Boolean(state.ending);
     }
     if (state.ended) {
       updateCaptions(state);
@@ -915,7 +947,7 @@ async function poll() {
       reconnect.hidden = callAttempt === null;
       reconnect.disabled = state.ending || resetting || (!state.offer && !mediaFailed);
     }
-    byId("end").disabled = Boolean(state.ending);
+    byId("end").disabled = endingCall || Boolean(state.ending);
     byId("join").disabled = joining || Boolean(peer) || resetting || mediaFailed ||
       (lawyer ? Boolean(callAttempt !== null && state.offer)
         : !state.offer || Boolean(callAttempt !== null && state.answer));
@@ -1040,18 +1072,38 @@ reconnect?.addEventListener("click", async () => {
   }
 });
 
-byId("end").addEventListener("click", async () => {
+async function endCall(shareToWhatsApp) {
+  if (endingCall || ended) return;
+  endingCall = true;
+  byId("end").disabled = true;
+  if (endWhatsApp) endWhatsApp.disabled = true;
+  const body = { action: "end" };
+  if (shareToWhatsApp) {
+    body.whatsapp_draft = {
+      fields: Object.fromEntries([...formInputs]
+        .filter(([, { input }]) => input.dataset.edited)
+        .map(([key, { input }]) => [key, input.value])),
+      notes: byId("notes").value,
+    };
+  }
   try {
-    await roomRequest({ action: "end" });
+    await roomRequest(body);
+    endingCall = false;
     await poll();
   } catch (error) {
+    endingCall = false;
+    await poll();
     status(error.message);
   }
-});
+}
+
+byId("end").addEventListener("click", () => void endCall(false));
+endWhatsApp?.addEventListener("click", () => void endCall(true));
 
 window.addEventListener("pagehide", () => {
   ended = true;
   clearTimeout(pollTimer);
+  clearTimeout(whatsappTimer);
   releaseMedia();
 });
 
