@@ -1589,7 +1589,7 @@ function renderDedicatedDashboard() {
   ];
   return `
     <div class="space-y-4">
-      <a class="text-sm underline" href="/matter-review">Open matter review tools</a>
+      <a class="text-sm underline" href="/matter-review?matter=${encodeURIComponent(state.activeMatterId)}">Open matter review tools</a>
       ${pageSection("Visualizations", `
         <div class="text-xs">${renderVisualizationMarkup(state.visualizations || {}, "md:grid-cols-6")}</div>
       `)}
