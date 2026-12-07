@@ -1,3 +1,12 @@
+const themeStorageKey = "judicex.theme";
+const themeChoices = ["classic", "sage", "midnight", "neo"];
+function applyTheme(theme) {
+  const selected = themeChoices.includes(theme) ? theme : "classic";
+  document.body.dataset.theme = selected;
+  try { localStorage.setItem(themeStorageKey, selected); } catch (error) {}
+}
+try { applyTheme(localStorage.getItem(themeStorageKey) || "classic"); } catch (error) { applyTheme("classic"); }
+
 const appEl = document.getElementById("app");
 const state = {
   matters: [],
@@ -1414,6 +1423,11 @@ function renderDedicatedView(view = state.currentView) {
     matters: renderDedicatedMatters,
   };
   els.pageContent.innerHTML = (renderers[view] || renderDedicatedDashboard)();
+  const themeSelect = document.getElementById("theme-choice");
+  if (themeSelect) {
+    themeSelect.value = document.body.dataset.theme || "classic";
+    themeSelect.addEventListener("change", () => applyTheme(themeSelect.value));
+  }
 }
 
 function renderDedicatedOnboarding() {
@@ -2067,7 +2081,18 @@ function renderSettingsHub() {
     },
   ];
   return `
-    <div class="mb-5">
+    <div class="mb-5 space-y-5">
+      <section class="theme-picker rounded-md border border-line bg-white p-4">
+        <h2 class="mb-1 text-sm font-semibold">Appearance</h2>
+        <p class="mb-3 text-sm text-gray-500">Choose a color theme for this browser.</p>
+        <label class="sr-only" for="theme-choice">Color theme</label>
+        <select id="theme-choice" class="h-10 w-full max-w-sm rounded-md border border-line px-3 text-sm">
+          <option value="classic">Classic</option>
+          <option value="sage">Sage</option>
+          <option value="midnight">Midnight</option>
+          <option value="neo">Neo-Brutalist</option>
+        </select>
+      </section>
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         ${cards.map((card) => `
           <button data-page-action="${escapeHtml(card.action)}" ${card.view ? `data-target-view="${escapeHtml(card.view)}"` : ""} class="group min-h-[150px] rounded-md border border-line bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-gray-300 hover:shadow-md" type="button">

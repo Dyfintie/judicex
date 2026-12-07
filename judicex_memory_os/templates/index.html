@@ -4,6 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Judicex</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='themes.css') }}">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
@@ -294,7 +295,7 @@
       }
     </style>
   </head>
-  <body class="min-h-screen bg-page text-ink antialiased">
+  <body class="min-h-screen bg-page text-ink antialiased" data-theme="classic">
     <div id="app"
          data-default-model="{{ default_model }}"
          data-default-area="{{ default_area }}"
