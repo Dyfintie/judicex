@@ -4,7 +4,13 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Judicex</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='themes.css', v='theme-selector-2') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/daisyui/cupcake.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/daisyui/retro.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/daisyui/dracula.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/daisyui/nord.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/daisyui/business.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/daisyui/winter.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='themes.css', v='theme-selector-3') }}">
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
       tailwind.config = {
@@ -763,6 +769,6 @@
       })();
     </script>
 
-    <script src="{{ url_for('static', filename='app.js', v='theme-selector-2') }}"></script>
+    <script src="{{ url_for('static', filename='app.js', v='theme-selector-3') }}"></script>
   </body>
 </html>

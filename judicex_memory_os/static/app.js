@@ -1,5 +1,5 @@
 const themeStorageKey = "judicex.theme";
-const themeChoices = ["classic", "sage", "midnight", "neo"];
+const themeChoices = ["classic", "sage", "midnight", "neo", "cupcake", "retro", "dracula", "nord", "business", "winter"];
 function applyTheme(theme) {
   const selected = themeChoices.includes(theme) ? theme : "classic";
   document.body.dataset.theme = selected;
@@ -2087,10 +2087,17 @@ function renderSettingsHub() {
         <p class="mb-3 text-sm text-gray-500">Choose a color theme for this browser.</p>
         <label class="sr-only" for="theme-choice">Color theme</label>
         <select id="theme-choice" class="h-10 w-full max-w-sm rounded-md border border-line px-3 text-sm">
-          <option value="classic">Classic</option>
+          <option value="classic">Classic (default)</option>
           <option value="sage">Sage</option>
           <option value="midnight">Midnight</option>
           <option value="neo">Neo-Brutalist</option>
+          <option value="cupcake">Cupcake (daisyUI)</option>
+          <option value="retro">Retro (daisyUI)</option>
+          <option value="dracula">Dracula (daisyUI)</option>
+          <option value="nord">Nord (daisyUI)</option>
+          <option value="business">Business (daisyUI)</option>
+          <option value="winter">Winter (daisyUI)</option>
+
         </select>
       </section>
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">

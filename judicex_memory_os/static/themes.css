@@ -39,3 +39,15 @@ body[data-theme=neo] #pageContent section, body[data-theme=neo] #dropZone { box-
 body[data-theme=midnight] .shadow-sm, body[data-theme=midnight] .shadow-xl { box-shadow:none; }
 @media (prefers-reduced-motion:reduce) { body button { transition:none!important; } body[data-theme=neo] button:hover:not(:disabled) { transform:none; } }
 body .nav-row.is-active { background:var(--theme-hover)!important; color:var(--theme-text)!important; box-shadow:inset 0 0 0 1px var(--theme-line); }
+
+/* Adapt daisyUI's semantic palettes to the existing workspace components. */
+body:is([data-theme=cupcake], [data-theme=retro], [data-theme=dracula], [data-theme=nord], [data-theme=business], [data-theme=winter]) {
+ --theme-page:var(--color-base-200); --theme-panel:var(--color-base-100);
+ --theme-sidebar:var(--color-base-300); --theme-hover:var(--color-base-300);
+ --theme-text:var(--color-base-content); --theme-ink:var(--color-base-content);
+ --theme-line:color-mix(in srgb, var(--color-base-content) 30%, var(--color-base-100));
+ --theme-muted:color-mix(in srgb, var(--color-base-content) 80%, var(--color-base-100));
+ --theme-subtle:var(--theme-muted); --theme-on-ink:var(--color-base-100);
+ --theme-accent:var(--color-primary);
+}
+body:is([data-theme=dracula], [data-theme=business]) { color-scheme:dark; }
