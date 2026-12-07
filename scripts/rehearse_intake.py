@@ -180,6 +180,13 @@ def rehearse(base_url, *, restart_app, sample=None, headed=False):
 
         lawyer.get_by_role("button", name="Use 30 November 2026").click()
         expect(lawyer.locator("#field-due_date")).to_have_value("30 November 2026")
+        check_due_date = lawyer.get_by_role("button", name="Check payment due on")
+        check_due_date.click()
+        expect(lawyer.locator("#next-questions .question-card")).to_have_count(0)
+        check_due_date.click()
+        expect(lawyer.locator("#next-step")).to_have_text("What was the payment due date?")
+        check_due_date.click()
+        expect(lawyer.locator("#next-questions .question-card")).to_have_count(0)
         lawyer.locator(".notes summary").click()
         lawyer.locator("#notes").fill("Checked the payment due date against INV-DEMO-041.")
         for page, initial in zip((lawyer, client), first_playback):
