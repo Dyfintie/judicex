@@ -6,7 +6,7 @@
   const endpoint = () => '/api/matter-review/' + encodeURIComponent(el('matter').value) + '/timeline';
   function clear() { editing = null; el('eventForm').reset(); el('formTitle').textContent = 'Add event'; }
   async function load() {
-    const version = ++generation; clear(); el('status').textContent = 'Loading…';
+    const version = ++generation; el('eventForm').hidden=false; clear(); el('status').textContent = 'Loading…';
     try {
       const data = await api(endpoint()); if (version !== generation) return;
       el('source').replaceChildren(new Option('No document source', ''));
@@ -23,6 +23,7 @@
       el('status').textContent='';
     } catch(e) { if (version===generation) el('status').textContent=e.message; }
   }
+  window.addEventListener('refresh-timeline',()=>{if(el('matter').value)load();});
   el('cancel').onclick=clear; el('matter').onchange=()=>{load(); window.dispatchEvent(new Event('matterchange'));};
   el('eventForm').onsubmit=async event=>{ event.preventDefault(); const button=event.submitter; button.disabled=true; try { await api(endpoint()+(editing?'/'+editing:''),{method:editing?'PATCH':'POST',body:JSON.stringify({event_date:el('date').value,title:el('title').value,notes:el('notes').value,document_id:el('source').value})}); await load(); }catch(e){el('status').textContent=e.message;}finally{button.disabled=false;} };
   api('/api/state').then(data=>{ data.matters.forEach(m=>el('matter').add(new Option(m.title,m.id))); if(data.matters.length) load(); else {el('eventForm').hidden=true;el('status').textContent='Create a matter in the workspace first.';} }).catch(e=>el('status').textContent=e.message);
