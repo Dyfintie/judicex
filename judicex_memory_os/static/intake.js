@@ -896,7 +896,8 @@ document.addEventListener("keydown", (event) => {
 async function sendDescription(connection, type, attempt) {
   await connection.setLocalDescription(type === "offer" ? await connection.createOffer() : await connection.createAnswer());
   const config = connection.getConfiguration();
-  const bundledRelay = config.iceTransportPolicy === "relay" && config.bundlePolicy === "max-bundle";
+  const relayOnly = config.iceTransportPolicy === "relay";
+  const bundledRelay = relayOnly && config.bundlePolicy === "max-bundle";
   const readyToSignal = () => connection.iceGatheringState === "complete" ||
     (bundledRelay && /^a=candidate:.*\btyp relay\b/m.test(connection.localDescription?.sdp || ""));
   if (!readyToSignal()) {
@@ -908,9 +909,13 @@ async function sendDescription(connection, type, attempt) {
       };
       const timeout = setTimeout(() => {
         cleanup();
-        reject(new Error(bundledRelay
-          ? "The device could not reach the video relay. Check Tailscale and try joining again."
-          : "Network setup timed out. Check your connection and try joining again."));
+        if (!relayOnly && /^a=candidate:/m.test(connection.localDescription?.sdp || "")) {
+          resolve();
+        } else {
+          reject(new Error(relayOnly
+            ? "The device could not reach the video relay. Check your network and try again."
+            : "Network setup timed out. Check your connection and try joining again."));
+        }
       }, bundledRelay ? 15000 : 7500);
       function ready() {
         if (!readyToSignal()) return;

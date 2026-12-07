@@ -1,0 +1,10 @@
+.git
+.venv
+.env
+.env.*
+**/__pycache__
+*.db*
+*.sqlite*
+memory_files
+intake_files
+uploads
