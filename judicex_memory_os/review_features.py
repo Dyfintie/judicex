@@ -56,3 +56,24 @@ def save(store, matter_id, kind, data, record_id=None):
 
 def register_features(bp, store_factory):
     pass
+
+    @bp.route('/api/matter-review/<matter_id>/evidence', methods=['GET','POST'])
+    def evidence(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            if request.method=='POST':
+                data=payload()
+                claim=field(data,'claim',1000)
+                relation=field(data,'relation',30)
+                if relation not in {'supports','contradicts','missing','resolved'}:
+                    raise BadRequest('Invalid evidence relationship.')
+                source_id=data.get('document_id','')
+                quote=field(data,'quote',10000,False)
+                if relation in {'supports','contradicts'}:
+                    doc=source(store,matter_id,source_id)
+                    if not quote or quote not in doc['content']:
+                        raise BadRequest('Quote must match the selected source text.')
+                elif source_id:
+                    source(store,matter_id,source_id)
+                save(store,matter_id,'evidence',dict(claim=claim,relation=relation,document_id=source_id,quote=quote))
+            return jsonify(items=records(store,matter_id,'evidence'),facts=[dict(r) for r in store.conn.execute('SELECT id,text,document_id,source_quote FROM matter_facts WHERE matter_id=?',(matter_id,))],documents=[dict(r) for r in store.conn.execute('SELECT id,title FROM matter_documents WHERE matter_id=?',(matter_id,))])

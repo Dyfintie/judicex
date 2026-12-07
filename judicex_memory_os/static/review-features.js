@@ -15,3 +15,10 @@
  window.addEventListener('matterchange',()=>show(active));
  window.ReviewUI={$,node,api,url,button,form,tab,show};
 })();
+(() => {const {node,api,url,button,form,tab,show}=window.ReviewUI;
+ tab('evidence','Evidence map',async p=>{const d=await api(url('evidence'));p.append(node('h2','Claims and evidence'),node('p','Link a claim to exact source text. Record missing evidence separately.'));
+ const f=form([['claim','Claim'],['relation','Relationship: supports, contradicts, missing, resolved'],['document_id','Source document ID'],['quote','Exact source passage','textarea']],async data=>{await api(url('evidence'),data);await show('evidence');});f.elements.document_id.required=false;f.elements.quote.required=false;p.append(f);
+ const grid=node('div','');grid.className='review-grid';for(const item of d.items){const row=node('article','');row.append(node('h3',item.claim),node('p',item.relation),node('blockquote',item.quote));if(item.document_id)row.append(button('Open source',()=>window.reviewSource(item.document_id)));grid.append(row);}p.append(grid,node('h3','Available sources'));
+ for(const doc of d.documents)p.append(button(doc.title+' · '+doc.id,()=>window.reviewSource(doc.id)));
+ p.append(node('h3','Extracted facts'));for(const fact of d.facts){const row=node('article','');row.append(node('p',fact.text),button('View source',()=>window.reviewSource(fact.document_id)));p.append(row);}
+ });})();
