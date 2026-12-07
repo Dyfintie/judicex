@@ -102,3 +102,36 @@ def register_features(bp, store_factory):
             row=store.conn.execute('SELECT id,title,content,source_ref FROM documents WHERE id=?',(source_id,)).fetchone()
             if row is None: raise NotFound('Legal source not found.')
             return jsonify(dict(row))
+
+    @bp.route('/api/matter-review/<matter_id>/revisions',methods=['GET','POST'])
+    def revisions(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            if request.method=='POST':
+                data=payload(); draft_id=field(data,'draft_id',300)
+                draft=store.get_generated_artifact(draft_id)
+                if not draft or draft['matter_id']!=matter_id: raise BadRequest('Choose a draft in this matter.')
+                content=field(data,'content',100000); reviewer=field(data,'reviewer',200)
+                save(store,matter_id,'revision',dict(draft_id=draft_id,content=content,original=draft['content'],reviewer=reviewer,status='pending'))
+            return jsonify(items=records(store,matter_id,'revision'),drafts=store.list_generated_artifacts(matter_id=matter_id))
+
+    @bp.post('/api/matter-review/<matter_id>/revisions/<revision_id>/decision')
+    def decide_revision(matter_id,revision_id):
+        with store_factory() as store:
+            matter(store,matter_id); store.conn.execute('BEGIN IMMEDIATE')
+            revision=record(store,matter_id,'revision',revision_id)
+            if not revision: raise NotFound('Revision not found.')
+            if revision['status']!='pending': raise BadRequest('This revision already has a decision.')
+            data=payload(); decision=field(data,'decision',20); reviewer=field(data,'reviewer',200)
+            if decision not in {'approved','rejected'}: raise BadRequest('Choose approve or reject.')
+            revision.update(status=decision,decision_by=reviewer,decided_at=now())
+            for key in ['id','created_at','updated_at']: revision.pop(key,None)
+            save(store,matter_id,'revision',revision,revision_id)
+            return jsonify(status=decision)
+
+    @bp.get('/api/matter-review/<matter_id>/drafts/<draft_id>')
+    def review_draft(matter_id,draft_id):
+        with store_factory() as store:
+            matter(store,matter_id); draft=store.get_generated_artifact(draft_id)
+            if not draft or draft['matter_id']!=matter_id: raise NotFound('Draft not found.')
+            return jsonify(draft)
