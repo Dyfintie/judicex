@@ -138,22 +138,22 @@ def _scenario_warnings(article_reports: list[dict[str, Any]], as_of: str) -> lis
     for report in article_reports:
         if report["status"] == "missing_in_corpus":
             warnings.append(
-                f"art. {report['article']}: non presente nel corpus, "
-                f"caricalo o disabilita la richiesta."
+                f"art. {report['article']}: missing from the local collection. "
+                f"Import it or remove it from the request."
             )
         elif report["status"] == "abrogato":
             warnings.append(
-                f"art. {report['article']}: norma abrogata alla data {as_of}."
+                f"art. {report['article']}: provision repealed as of {as_of}."
             )
         elif report["status"] == "non_vigente_per_data":
             warnings.append(
-                f"art. {report['article']}: versione non in vigore alla data {as_of}, "
-                f"vigente dal {report.get('effective_from')} al {report.get('effective_to') or 'oggi'}."
+                f"art. {report['article']}: version not in force on {as_of}. "
+                f"Effective from {report.get('effective_from')} to {report.get('effective_to') or 'the present'}."
             )
         if report.get("abrogations_since"):
             warnings.append(
-                f"art. {report['article']}: presenti abrogazioni nel grafo, "
-                f"verificare se applicabili al caso."
+                f"art. {report['article']}: the citation graph records repeals. "
+                f"Check whether they apply to this matter."
             )
     return warnings
 
