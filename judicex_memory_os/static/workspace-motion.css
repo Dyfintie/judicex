@@ -1,0 +1,22 @@
+/* Short, interruptible transitions for the existing Flask workspace. */
+:root { --motion-fast:140ms; --motion-normal:220ms; --motion-ease:cubic-bezier(.22,1,.36,1); }
+body button, body a.nav-row, .theme-option-content {
+  transition:background-color var(--motion-fast), color var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast), scale var(--motion-fast) var(--motion-ease);
+}
+body button:active:not(:disabled) { scale:.98; }
+.theme-option:hover .theme-option-content { translate:0 -2px; }
+.theme-option-content { transition:translate var(--motion-fast), background-color var(--motion-fast), outline-color var(--motion-fast); }
+.theme-option input:checked + .theme-option-content .theme-swatches span { animation:swatch-select 240ms var(--motion-ease); }
+body input, body textarea, body select { transition:border-color var(--motion-fast), background-color var(--motion-fast), color var(--motion-fast); }
+.nav-row svg { transition:translate var(--motion-fast) var(--motion-ease); }
+.nav-row:hover svg { translate:2px 0; }
+#workspacePanel:not(.hidden), #artifactPanel:not(.hidden) { animation:panel-enter 240ms var(--motion-ease); }
+#chatDeleteModal:not(.hidden) > div { animation:dialog-enter 180ms var(--motion-ease); }
+#dropZone { transition:border-color var(--motion-fast), background-color var(--motion-fast); }
+@keyframes panel-enter { from { opacity:0; translate:16px 0; } to { opacity:1; translate:0 0; } }
+@keyframes dialog-enter { from { opacity:0; scale:.97; translate:0 6px; } to { opacity:1; scale:1; translate:0 0; } }
+@keyframes swatch-select { 50% { scale:1.12; } }
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important; }
+  body button:active:not(:disabled), .theme-option:hover .theme-option-content, .nav-row:hover svg { scale:1; translate:0 0; }
+}
