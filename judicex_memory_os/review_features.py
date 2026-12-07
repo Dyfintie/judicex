@@ -187,3 +187,28 @@ def register_features(bp, store_factory):
                 if data.get('approved') is not True: raise BadRequest('Review approval is required before saving the client message.')
                 save(store,matter_id,'followup',dict(content=content,reviewer=reviewer,approved_at=now(),missing_ids=[r['id'] for r in missing]))
             return jsonify(suggestion=suggestion if missing else '',items=records(store,matter_id,'followup'))
+
+    @bp.get('/api/matter-review/<matter_id>/health')
+    def health(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            evidence=records(store,matter_id,'evidence'); resolved={r['claim'] for r in evidence if r['relation']=='resolved'}
+            issues=[]
+            for e in evidence:
+                if e['claim'] in resolved: continue
+                if e['relation'] in {'missing','contradicts'}: issues.append(dict(kind=e['relation'],text=e['claim'],source=e['document_id']))
+                if e['relation']=='supports' and not e['quote']: issues.append(dict(kind='uncited claim',text=e['claim']))
+            supported={e['claim'] for e in evidence if e['relation']=='supports'}
+            for claim in {e['claim'] for e in evidence}-supported-resolved:
+                issues.append(dict(kind='claim without support',text=claim))
+            for r in records(store,matter_id,'revision'):
+                if r['status']=='pending': issues.append(dict(kind='pending draft review',text=r['draft_id']))
+            cited={r['draft_id'] for r in records(store,matter_id,'citation')}
+            for d in store.list_generated_artifacts(matter_id=matter_id):
+                if d['id'] not in cited: issues.append(dict(kind='draft without reviewed citations',text=d['title']))
+            m=store.get_matter(matter_id)
+            for name in ['client_name','summary']:
+                if not m.get(name): issues.append(dict(kind='missing matter field',text=name.replace('_',' ')))
+            count=store.conn.execute('SELECT COUNT(*) FROM matter_documents WHERE matter_id=?',(matter_id,)).fetchone()[0]
+            if not count: issues.append(dict(kind='missing documents',text='No source documents uploaded.'))
+            return jsonify(issues=issues,documents=count,scope='Checks cover recorded claims, citations, revisions and matter fields. They do not establish legal completeness.')
