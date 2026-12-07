@@ -6,7 +6,7 @@
 <meta name="referrer" content="no-referrer">
 <title>{{ role|capitalize }} intake · Judicex</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='intake.css') }}">
-<script defer src="{{ url_for('static', filename='intake.js', v='room-events-1') }}"></script>
+<script defer src="{{ url_for('static', filename='intake.js', v='live-review-1') }}"></script>
 </head>
 <body data-role="{{ role }}">
 <header class="app-header">
@@ -104,7 +104,7 @@
             <button id="panel-collapse" class="secondary panel-tool" type="button" aria-expanded="true" aria-controls="lawyer-side-panel" title="Collapse panel">Hide</button>
           </div>
         </div>
-        <p id="intake-agent-status">Connect a consultation to begin.</p>
+        <p id="intake-agent-status" role="status">Connect a consultation to begin.</p>
         <div class="panel-tabs" role="tablist" aria-label="Lawyer panel sections">
           <button id="tab-review" class="panel-tab" type="button" role="tab" aria-selected="true" aria-controls="lawyer-pane-review">Intake review</button>
           <button id="tab-copilot" class="panel-tab" type="button" role="tab" aria-selected="false" aria-controls="lawyer-pane-copilot" tabindex="-1">Copilot <span id="copilot-count" class="counter" hidden>0</span></button>
@@ -119,6 +119,7 @@
           </section>
           <section class="panel-section">
             <div class="section-heading" id="review-summary"><h3>Intake form</h3><span id="form-progress" class="counter"></span></div>
+            <button id="run-intake-agent" type="button" class="secondary" disabled>Run Agent</button>
             <div id="form" class="draft-form"></div>
             <details class="notes">
               <summary>Lawyer notes</summary>

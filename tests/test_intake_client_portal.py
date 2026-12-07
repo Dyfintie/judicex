@@ -5,6 +5,7 @@ import unittest
 import wave
 from email.message import Message
 from pathlib import Path
+from time import monotonic, sleep
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -236,7 +237,9 @@ class IntakeClientPortalTests(unittest.TestCase):
             deepgram.assert_not_called()
             client.post(guest_url, headers=headers, json=consent)
             deepgram.return_value.rate = 16000
-            self.assertEqual(client.post(guest_url + "/caption?stream=1", **packet).status_code, 200)
+            stream_url = f"{guest_url}/caption?stream=1&packet={uuid4()}"
+            self.assertEqual(client.post(stream_url, **packet).status_code, 200)
+            self.assertEqual(client.post(stream_url, **packet).status_code, 200)
             deepgram.return_value.send.assert_called_once_with(b"\0" * 320)
 
             receive = deepgram.call_args.args[2]
@@ -251,6 +254,42 @@ class IntakeClientPortalTests(unittest.TestCase):
             client.post(guest_url, headers=headers, json={**consent, "enabled": False})
             receive("My name is another name.", True)
             self.assertEqual(len(lawyer.get(lawyer_url).json["captions"]), 1)
+
+    def test_manual_agent_uses_early_conversation_lines_with_consent(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict("os.environ", {
+            "JUDICEX_INTAKE_DEMO": "1", "JUDICEX_LOCAL_PASSWORD": "demo-only",
+        }), patch("judicex_memory_os.intake.make_intake_agent") as make_agent:
+            _, lawyer, client, matter_id = self._create_app_with_matter(folder)
+            room = lawyer.post("/api/intake/rooms", json={"matter_id": matter_id, "profile": "land"}).json
+            guest_url = f"/api/intake/client/{room['id']}"
+            lawyer_url = f"/api/intake/rooms/{room['id']}"
+            auth = {"Authorization": f"Bearer {room['invite']}"}
+            review = {"action": "agent_review"}
+            self.assertEqual(lawyer.post(lawyer_url, json=review).status_code, 409)
+            self.assertEqual(client.post(guest_url, headers=auth, json=review).status_code, 400)
+            consent = {"action": "caption_consent", "enabled": True}
+            lawyer.post(lawyer_url, json=consent)
+            client.post(guest_url, headers=auth, json=consent)
+
+            early = "All the old records show Jhalwapur."
+            for text in [early, *[f"Follow-up detail {index}." for index in range(29)]]:
+                self.assertEqual(client.post(guest_url, headers=auth, json={
+                    "action": "turn", "id": str(uuid4()), "consent": True, "text": text,
+                }).status_code, 200)
+            make_agent.return_value.review.return_value = ([{
+                "field": "village", "turn": 1, "quote": early, "value": "Jhalwapur",
+            }], {})
+            self.assertEqual(lawyer.post(lawyer_url, json=review).status_code, 200)
+
+            deadline = monotonic() + 2
+            while (state := lawyer.get(lawyer_url).json)["agent_review"] != "ready" and monotonic() < deadline:
+                sleep(0.01)
+            transcript, _, profile = make_agent.return_value.review.call_args.args
+            self.assertEqual(profile, "land")
+            self.assertEqual(len(transcript), 30)
+            self.assertEqual(transcript[0]["text"], early)
+            self.assertEqual(state["agent_reviewed_turns"], 30)
+            self.assertEqual(state["form"]["village"]["value"], "Jhalwapur")
 
     def test_client_upload_validation_and_lawyer_sees_invoice(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(

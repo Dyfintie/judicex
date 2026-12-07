@@ -38,6 +38,8 @@ let finishingCaptions = false;
 let captionFailure = "";
 let captionGap = false;
 let captionProvider = "local";
+let captionRoomState;
+let agentReviewStarting = false;
 let copilotAvailable = false;
 let copilotBusy = false;
 let syncRoomMatter;
@@ -280,6 +282,23 @@ function updateForm(state) {
       local: "Local form suggestions are active.",
     }[state.agent_status];
   }
+  const runAgent = byId("run-intake-agent");
+  if (runAgent) {
+    const reviewing = ["queued", "running"].includes(state.agent_review);
+    const hasSpeech = state.turns.length || Object.keys(state.caption_interim || {}).length;
+    runAgent.disabled = agentReviewStarting || reviewing || !state.agent_configured || !hasSpeech ||
+      state.ended || state.ending || !Object.values(state.caption_consent || {}).every(Boolean);
+    runAgent.textContent = reviewing || agentReviewStarting ? "Reviewing conversation…" : "Run Agent";
+    if (agentStatus && state.agent_review) {
+      agentStatus.textContent = {
+        queued: "Full review queued.",
+        running: "Reviewing the full conversation so far.",
+        ready: `Full review complete · ${state.agent_reviewed_turns} statements read.`,
+        waiting: "Waiting for a finalized transcript line. Try again after the speaker pauses.",
+        unavailable: "The agent could not finish the full review. You can retry.",
+      }[state.agent_review];
+    }
+  }
   const fieldOrder = state.field_order ?? ["client", "other_party", "amount", "sent_date", "due_date"];
   const entries = Object.entries(state.form).sort(([first], [second]) => fieldOrder.indexOf(first) - fieldOrder.indexOf(second));
   for (const [key, field] of entries) {
@@ -382,6 +401,23 @@ function updateForm(state) {
     byId("saved").hidden = false;
   }
 }
+
+byId("run-intake-agent")?.addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  agentReviewStarting = true;
+  button.disabled = true;
+  button.textContent = "Reviewing conversation…";
+  try {
+    await roomRequest({ action: "agent_review" });
+    agentReviewStarting = false;
+    await poll();
+  } catch (error) {
+    agentReviewStarting = false;
+    button.disabled = false;
+    button.textContent = "Run Agent";
+    byId("intake-agent-status").textContent = error.message;
+  }
+});
 
 function updateCopilotControls() {
   const disabled = !copilotAvailable || copilotBusy || !room;
@@ -635,6 +671,43 @@ function stopCaptions() {
   captionNode = null;
 }
 
+function takeCaptionPacket(waiting, streaming) {
+  const first = waiting.shift();
+  if (!streaming || !waiting.length) return first;
+  const headerSize = 44;
+  const rate = new DataView(first.bytes).getUint32(24, true);
+  const chunks = [first.bytes];
+  let size = first.bytes.byteLength;
+  while (waiting.length) {
+    const { bytes } = waiting[0];
+    if (size + bytes.byteLength - 2 * headerSize > rate * 2) break;
+    chunks.push(bytes);
+    size += bytes.byteLength - headerSize;
+    waiting.shift();
+  }
+  if (chunks.length === 1) return first;
+  const packet = new Uint8Array(size);
+  packet.set(new Uint8Array(first.bytes));
+  let offset = first.bytes.byteLength;
+  for (const chunk of chunks.slice(1)) {
+    packet.set(new Uint8Array(chunk, headerSize), offset);
+    offset += chunk.byteLength - headerSize;
+  }
+  const header = new DataView(packet.buffer);
+  header.setUint32(4, size - 8, true);
+  header.setUint32(40, size - headerSize, true);
+  return { bytes: packet.buffer };
+}
+
+function setCaptionDeliveryStatus() {
+  if (!captionNode || ended || finishingCaptions) return;
+  const label = byId("caption-status");
+  label.dataset.error = String(Boolean(captionFailure || captionGap));
+  label.textContent = captionFailure || (captionGap
+    ? "Live transcription is on. Some audio could not be delivered."
+    : "Live transcription is on.");
+}
+
 async function startCaptions(context, media) {
   const waiting = [];
   let sending;
@@ -652,14 +725,27 @@ async function startCaptions(context, media) {
     captionNode = node;
     async function sendWaiting() {
       while (captionNode === node && waiting.length) {
-        const { bytes, overlap } = waiting.shift();
-        try {
-          const endpoint = streaming ? "/caption?stream=1" : overlap ? "/caption?overlap=1" : "/caption";
-          await roomRequest(new Blob([bytes], { type: "audio/wav" }), endpoint);
-          captionFailure = "";
-        } catch (error) {
-          if (error.status !== 409) captionFailure = error.message;
+        const { bytes, overlap } = takeCaptionPacket(waiting, streaming);
+        const packet = new Blob([bytes], { type: "audio/wav" });
+        const endpoint = streaming ? `/caption?stream=1&packet=${crypto.randomUUID()}` : overlap ? "/caption?overlap=1" : "/caption";
+        for (let retry = 0; captionNode === node; retry++) {
+          try {
+            await roomRequest(packet, endpoint);
+            if (captionNode === node) captionFailure = "";
+            break;
+          } catch (error) {
+            if (captionNode !== node || error.status === 409) break;
+            if (!streaming || retry >= 2 || (error.status && error.status < 500 && error.status !== 429)) {
+              captionGap = true;
+              captionFailure = error.message;
+              break;
+            }
+            captionFailure = "Reconnecting transcription. Audio is queued.";
+            setCaptionDeliveryStatus();
+            await new Promise((resolve) => setTimeout(resolve, 250 * (retry + 1)));
+          }
         }
+        setCaptionDeliveryStatus();
       }
     }
     node.port.onmessage = ({ data }) => {
@@ -669,10 +755,11 @@ async function startCaptions(context, media) {
         else captionDrain?.();
         return;
       }
-      // If recognition cannot keep up, preserve the current request and the newest clips.
-      if (waiting.length >= (streaming ? 5 : 2)) {
-        waiting.shift();
+      // Keep the original order through brief network stalls or the initial provider connection.
+      if (waiting.length >= (streaming ? 75 : 6)) {
         captionGap = true;
+        setCaptionDeliveryStatus();
+        return;
       }
       waiting.push(data);
       sending ||= sendWaiting().finally(() => { sending = null; });
@@ -680,8 +767,13 @@ async function startCaptions(context, media) {
     captionSource.connect(node);
     // The worklet outputs silence, so keeping it scheduled never plays back the mic.
     node.connect(context.destination);
+    setCaptionDeliveryStatus();
   } catch {
-    captionFailure = "Live transcription could not access this browser’s microphone audio.";
+    if (context === captionContext && media === stream && !ended) {
+      stopCaptions();
+      captionFailure = "Live transcription could not access this browser’s microphone audio.";
+      byId("caption-status").textContent = captionFailure;
+    }
   }
 }
 
@@ -691,7 +783,7 @@ async function finishCaptions() {
   byId("caption-status").textContent = "Finishing the live transcript…";
   if (captionNode) {
     await new Promise((resolve) => {
-      const timer = setTimeout(resolve, 10000);
+      const timer = setTimeout(resolve, 21000);
       captionDrain = () => { clearTimeout(timer); resolve(); };
       captionNode.port.postMessage("flush");
     });
@@ -711,6 +803,7 @@ let transcriptAutoFollow = true;
 
 function updateCaptions(state) {
   if (!byId("live-captions") || !state.caption_consent) return;
+  captionRoomState = state;
   const consent = byId("live-consent");
   captionsAllowed = Object.values(state.caption_consent).every(Boolean);
   const provider = state.caption_provider || "local";
@@ -769,7 +862,7 @@ function updateCaptions(state) {
   }
   if (byId("file-privacy")) byId("file-privacy").hidden = !state.agent_configured;
   const captionStatus = byId("caption-status");
-  if (captionStatus) captionStatus.dataset.error = captionFailure ? "true" : "false";
+  if (captionStatus) captionStatus.dataset.error = captionFailure || captionGap ? "true" : "false";
   if (state.ended) {
     captionStatus.textContent = "The live transcript has ended.";
   } else if (state.ending) {
@@ -1137,6 +1230,7 @@ byId("join").addEventListener("click", async () => {
         }
         setStageBadge("live", "Live");
         status("Video call connected.");
+        if (captionRoomState) updateCaptions(captionRoomState);
       }
       if (connection.connectionState === "disconnected") {
         setStageBadge("waiting", "Reconnecting");

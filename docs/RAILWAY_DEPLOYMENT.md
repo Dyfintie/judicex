@@ -14,11 +14,12 @@ Configure these variables in Railway before generating a public HTTPS domain.
 | `JUDICEX_SECRET_KEY` | A generated session secret |
 | `JUDICEX_LOCAL_PASSWORD` | A private lawyer password, or set `JUDICEX_LOCAL_PASSWORD_HASH` |
 | `DEEPGRAM_API_KEY` | Server-side Deepgram key |
+| `JUDICEX_DEEPGRAM_LANGUAGE` | Optional Nova-3 language override. The default is multilingual with English and Hindi hints |
 | `JUDICEX_INTAKE_AGENT_KEY` | Optional server-side Google AI Studio key |
 | `JUDICEX_INTAKE_AGENT_MODEL` | Optional Gemini model override |
 | `JUDICEX_INTAKE_RTC_CONFIG` | JSON with the reachable TURN endpoint and its credentials |
 
-The cloud entry point defaults to Gemini 3.8 Flash when an AI Studio key is present. To use a private OpenAI-compatible proxy, set `JUDICEX_INTAKE_AGENT_URL` and `JUDICEX_INTAKE_AGENT_MODEL` explicitly. Deepgram streams captions after both participants consent. LangGraph uses finalized statements to update the draft and follow-up questions. Gemini adds model-assisted extraction and the lawyer's Copilot chat. The local field rules still run when the model is unavailable. The hosted image uses manual statements as the speech fallback.
+The cloud entry point defaults to Gemini 3.8 Flash when an AI Studio key is present. To use a private OpenAI-compatible proxy, set `JUDICEX_INTAKE_AGENT_URL` and `JUDICEX_INTAKE_AGENT_MODEL` explicitly. Deepgram streams captions after both participants consent. LangGraph uses finalized statements to update the draft and follow-up questions. The lawyer can select **Run Agent** mid-call to review all finalized statements so far and update the form suggestions. Gemini also powers the lawyer's Copilot chat. The local field rules still run when the model is unavailable. The hosted image uses manual statements as the speech fallback.
 
 ## Use EasyCLIProxyAPI over Tailscale
 

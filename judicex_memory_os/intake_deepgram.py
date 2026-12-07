@@ -1,7 +1,8 @@
 """Server-side Deepgram connection for one consenting speaker."""
 
 import json
-from threading import Thread
+import os
+from threading import Event, Thread
 from time import monotonic
 from urllib.parse import urlencode
 
@@ -10,11 +11,15 @@ class DeepgramStream:
     def __init__(self, api_key, rate, on_result, on_close):
         from websockets.sync.client import connect
 
-        params = urlencode({
-            "model": "nova-3", "language": "en", "encoding": "linear16",
+        language = os.getenv("JUDICEX_DEEPGRAM_LANGUAGE", "").strip() or "multi"
+        options = {
+            "model": "nova-3", "language": language, "encoding": "linear16",
             "sample_rate": rate, "channels": 1, "interim_results": "true",
-            "smart_format": "true", "endpointing": 250,
-        })
+            "smart_format": "true", "endpointing": 450,
+        }
+        if language == "multi":
+            options["language_hint"] = ["en", "hi"]
+        params = urlencode(options, doseq=True)
         self.socket = connect(
             f"wss://api.deepgram.com/v1/listen?{params}",
             additional_headers={"Authorization": f"Token {api_key}"},
@@ -22,6 +27,7 @@ class DeepgramStream:
         )
         self.rate = rate
         self.last_audio = monotonic()
+        self.finalized = Event()
         self.reader = Thread(target=self._read, args=(on_result, on_close), daemon=True)
 
     def start(self):
@@ -40,11 +46,14 @@ class DeepgramStream:
                 if message.get("type") == "Results":
                     alternatives = message.get("channel", {}).get("alternatives", [])
                     if alternatives:
-                        on_result(alternatives[0].get("transcript", "").strip()[:1200], message.get("is_final") is True)
+                        on_result(alternatives[0].get("transcript", "").strip(), message.get("is_final") is True)
+                    if message.get("from_finalize"):
+                        self.finalized.set()
         except Exception:
             # Connection failures switch the room to local captions. Never log provider payloads.
             pass
         finally:
+            self.finalized.set()
             self.socket.close()
             on_close()
 
@@ -54,6 +63,11 @@ class DeepgramStream:
 
     def close(self):
         self.socket.close()
+
+    def finalize(self):
+        self.finalized.clear()
+        self.socket.send('{"type":"Finalize"}')
+        return self.finalized
 
     def finish(self):
         try:

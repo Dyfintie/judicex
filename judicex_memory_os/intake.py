@@ -33,6 +33,7 @@ from .intake_workflow import build_langgraph_runner, run_intake
 
 
 _speech_model_lock = Lock()
+CAPTION_DRAIN_SECONDS = 25
 
 
 def speech_model():
@@ -185,6 +186,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         room["deepgram_streams"].clear()
         room["deepgram_finishing"].clear()
         room["caption_interim"].clear()
+        room["caption_packet_ids"].clear()
 
     def finish_call(room):
         room.update(ended=True, closing_at=None)
@@ -229,29 +231,62 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
     def run_agent(room):
         while True:
             with lock:
-                revision = len(room["turns"])
-                if (revision == room["agent_revision"] or room["saved"] or room["expires"] <= monotonic()
-                        or not all(room["caption_consent"].values())):
+                full_review = room["agent_review"] == "queued"
+                if (room["saved"] or room["expires"] <= monotonic()
+                        or not all(room["caption_consent"].values())
+                        or (not full_review and room["agent_revision"] == len(room["turns"]))):
                     room["agent_running"] = False
                     if room["closing_at"] and len(room["caption_finished"]) == 2:
                         finish_call(room)
                     return
                 consent_revision = room["consent_revision"]
-                room["agent_revision"] = revision
-                room["agent_status"] = "updating"
+                if full_review:
+                    room["agent_review"] = "running"
+                    streams = [
+                        stream for role, stream in room["deepgram_streams"].items()
+                        if role not in room["deepgram_finishing"]
+                    ]
+                    notify_room(room)
+
+            if full_review:
+                # Ask both streams to settle any buffered words without ending the call.
+                completions = []
+                deadline = monotonic() + 1.25
+                for stream in streams:
+                    try:
+                        completions.append(stream.finalize())
+                    except Exception:
+                        pass  # The finalized transcript is still available after a stream disconnects.
+                for completion in completions:
+                    completion.wait(max(0, deadline - monotonic()))
+
+            with lock:
+                if consent_revision != room["consent_revision"] or room["saved"]:
+                    continue
                 snapshot = {**review_state(room), "turns": room["turns"][:]}
+                revision = len(snapshot["turns"])
+                room["agent_revision"] = revision
+                if not revision:
+                    room["agent_review"] = "waiting"
+                    room["agent_status"] = "idle"
+                    notify_room(room)
+                    continue
+                start = 0 if full_review else max(0, revision - 24)
                 window = [
                     {"number": number, "speaker": turn.get("speaker", "client"), "text": turn["text"]}
-                    for number, turn in enumerate(snapshot["turns"], 1)
-                    if number > revision - 24
+                    for number, turn in enumerate(snapshot["turns"][start:], start + 1)
                 ]
+
             try:
                 candidates, questions = agent.review(window, advance(snapshot)["follow_ups"], snapshot["profile"])
             except Exception as error:
                 app.logger.warning("Intake model pass failed (%s)", type(error).__name__)
                 with lock:
-                    room["agent_status"] = "unavailable"
-                    notify_room(room)
+                    if consent_revision == room["consent_revision"] and not room["saved"]:
+                        room["agent_status"] = "unavailable"
+                        if full_review:
+                            room["agent_review"] = "unavailable"
+                        notify_room(room)
                 continue
             with lock:
                 if consent_revision == room["consent_revision"] and not room["saved"]:
@@ -261,11 +296,14 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     }.values())
                     room["agent_questions"] = questions
                     room["agent_status"] = "ready"
+                    if full_review:
+                        room["agent_review"] = "ready"
+                        room["agent_reviewed_turns"] = revision
                     notify_room(room)
 
     def queue_agent(room):
         if (agent_pool and not room["agent_running"] and all(room["caption_consent"].values())
-                and room["agent_revision"] < len(room["turns"])):
+                and (room["agent_review"] == "queued" or room["agent_revision"] < len(room["turns"]))):
             room["agent_running"] = True
             room["agent_status"] = "updating"
             agent_pool.submit(run_agent, room)
@@ -318,9 +356,10 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 "state_revision": 0,
                 "caption_consent": {"lawyer": False, "client": False}, "consent_revision": 0,
                 "caption_jobs": set(), "caption_pending": deque(), "closing_at": None, "caption_finished": set(),
-                "deepgram_streams": {}, "deepgram_failed": set(), "deepgram_finishing": set(), "caption_interim": {},
+                "deepgram_streams": {}, "deepgram_finishing": set(), "caption_interim": {}, "caption_packet_ids": {},
                 "agent_candidates": [], "agent_questions": {}, "agent_running": False,
                 "agent_revision": 0, "agent_status": "idle" if agent else "local",
+                "agent_review": "", "agent_reviewed_turns": 0,
                 "copilot": [], "copilot_busy": False, "file_text": {},
             }
         return jsonify(id=room_id, invite=invite)
@@ -337,7 +376,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
         data["rtc_config"] = rtc_config or {}
         data["captions"] = [turn for turn in room["turns"] if turn.get("caption")]
         data["caption_consent"] = room["caption_consent"]
-        data["caption_provider"] = "deepgram" if deepgram_key and role not in room["deepgram_failed"] else "local"
+        data["caption_provider"] = "deepgram" if deepgram_key else "local"
         data["caption_cloud"] = bool(deepgram_key)
         data["caption_interim"] = room["caption_interim"]
         data["ending"] = room["closing_at"] is not None
@@ -352,6 +391,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
             data.update(
                 advance(review_state(room)), uploads=uploads,
                 agent_status=room["agent_status"], matter=room["matter"],
+                agent_review=room["agent_review"], agent_reviewed_turns=room["agent_reviewed_turns"],
                 field_order=list(INTAKE_PROFILES[room["profile"]][1]),
                 whatsapp_enabled=can_send_whatsapp(room, role),
                 whatsapp_status=room["whatsapp_status"],
@@ -436,9 +476,9 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                     room["whatsapp_status"] = "waiting"
                 if not room["ended"] and all(room["caption_consent"].values()) and room["answer"]:
                     if room["closing_at"] is None:
-                        room["closing_at"] = monotonic() + 12
+                        room["closing_at"] = monotonic() + CAPTION_DRAIN_SECONDS
                         if draft is not None:
-                            timer = Timer(12, finish_after_deadline, (room,))
+                            timer = Timer(CAPTION_DRAIN_SECONDS, finish_after_deadline, (room,))
                             timer.daemon = True
                             timer.start()
                 else:
@@ -451,7 +491,19 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if room["caption_consent"][role] != payload["enabled"]:
                     room["caption_consent"][role] = payload["enabled"]
                     room["consent_revision"] += 1
+                    room["agent_review"] = ""
+                    room["agent_status"] = "idle" if agent else "local"
                     close_caption_streams(room)
+                    queue_agent(room)
+            elif action == "agent_review" and role == "lawyer":
+                if not agent:
+                    abort(503, "Configure an intake model to review the transcript.")
+                if room["closing_at"] or not all(room["caption_consent"].values()):
+                    abort(409, "Both participants must consent to live transcription.")
+                if not (room["turns"] or room["caption_interim"]):
+                    abort(409, "Wait until the transcript has some speech to review.")
+                if room["agent_review"] not in {"queued", "running"}:
+                    room["agent_review"] = "queued"
                     queue_agent(room)
             elif action == "caption_finished":
                 if room["closing_at"]:
@@ -471,7 +523,6 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if attempt == room["call_attempt"]:
                     room.update(call_attempt=attempt + 1, offer=None, answer=None)
                     close_caption_streams(room)
-                    room["deepgram_failed"].clear()
                     notify_room(room)
                 return jsonify(call_attempt=room["call_attempt"])
             elif action == signal:
@@ -747,13 +798,17 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if role in room["deepgram_finishing"] and room["closing_at"]:
                     room["deepgram_finishing"].discard(role)
                     mark_captions_finished(room, role)
-                elif still_current():
-                    room["deepgram_failed"].add(role)
                 notify_room(room)
 
         with lock:
             stream = room["deepgram_streams"].get(role)
+            old_stream = stream if stream and stream.rate != rate else None
+            if old_stream:
+                room["deepgram_streams"].pop(role)
+                stream = None
         try:
+            if old_stream:
+                old_stream.close()
             if stream is None:
                 stream = DeepgramStream(deepgram_key, rate, receive, disconnected)
                 with lock:
@@ -764,31 +819,35 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if not open_stream:
                     stream.close()
                     return
-            if stream.rate != rate:
-                raise ValueError("Microphone sample rate changed")
             stream.send(pcm)
         except Exception as error:
             app.logger.warning("Deepgram live captions unavailable (%s)", type(error).__name__)
             with lock:
-                if still_current():
-                    room["deepgram_failed"].add(role)
+                if stream is not None and room["deepgram_streams"].get(role) is stream:
+                    room["deepgram_streams"].pop(role)
+                    room["caption_interim"].pop(role, None)
                     notify_room(room)
             if stream:
                 stream.close()
-            abort(503, "Deepgram is unavailable. Switching to local transcription.")
+            abort(503, "Live transcription is reconnecting.")
 
     @app.post("/api/intake/client/<room_id>/caption")
     @app.post("/api/intake/rooms/<room_id>/caption")
     def caption_intake(room_id):
         role = "client" if request.path.startswith("/api/intake/client/") else "lawyer"
         streaming = request.args.get("stream") == "1"
+        packet_id = request.args.get("packet", "") if streaming else ""
+        if packet_id and not re.fullmatch(r"[a-f0-9-]{36}", packet_id):
+            abort(400, "Invalid transcription packet ID.")
         with lock:
             room = room_for(room_id, role)
             if (room["ended"] or not all(room["caption_consent"].values()) or not room["answer"]
                     or role in room["caption_finished"] or role in room["deepgram_finishing"]):
                 abort(409, "Live transcription is paused.")
-            if streaming and (not deepgram_key or role in room["deepgram_failed"]):
+            if streaming and not deepgram_key:
                 abort(409, "Switching to local transcription.")
+            if packet_id and room["caption_packet_ids"].get(role) == packet_id:
+                return jsonify(ok=True)
             if role in room["caption_jobs"]:
                 abort(429, "The previous audio segment is still processing.")
             room["caption_jobs"].add(role)
@@ -817,6 +876,10 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 abort(400, "The audio segment could not be opened.")
             if streaming:
                 send_stream_audio(room, role, pcm, rate, consent_revision, attempt)
+                if packet_id:
+                    with lock:
+                        if consent_revision == room["consent_revision"] and attempt == room["call_attempt"]:
+                            room["caption_packet_ids"][role] = packet_id
                 return jsonify(ok=True)
             text = transcribe_audio(data, live=True)
             with lock:
@@ -824,7 +887,7 @@ def register_intake(app, store, *, use_langgraph=False, rtc_config=None, attachm
                 if (text and not room["ended"] and consent_revision == room["consent_revision"]
                         and attempt == room["call_attempt"]):
                     pending["turn"] = {
-                        "speaker": role, "text": text[:1200], "caption": True, "received_at": pending["received_at"],
+                        "speaker": role, "text": text, "caption": True, "received_at": pending["received_at"],
                     }
                     pending["overlap"] = request.args.get("overlap") == "1"
             return jsonify(ok=True)
