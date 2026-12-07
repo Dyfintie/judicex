@@ -5,3 +5,36 @@ body[data-theme=neo]{--theme-page:#fff;--theme-sidebar:#ffe17c;--theme-panel:#ff
 body{background:var(--theme-page)!important;color:var(--theme-text)!important}.sidebar{background:var(--theme-sidebar)!important;border-color:var(--theme-line)!important}#mainShell>header{background:var(--theme-page)!important;border-color:var(--theme-line)!important}#pageContent section,#pageContent article,#workspacePanel,#dropZone,#artifactPanel{background:var(--theme-panel)!important;color:var(--theme-text)}.nav-row:hover,.matter-item.is-active{background:var(--theme-hover)!important;color:var(--theme-text)!important}.border-line{border-color:var(--theme-line)!important}.text-ink{color:var(--theme-ink)!important}#newChatBtn,#sendButton{background:var(--theme-ink)!important;color:var(--theme-page)!important}#heroBlock{background-color:var(--theme-accent)!important}.theme-picker{border-color:var(--theme-line)!important;background:var(--theme-panel)!important;color:var(--theme-text)}
 body[data-theme=neo] button,body[data-theme=neo] #dropZone,body[data-theme=neo] #workspacePanel{border:2px solid #000!important;border-radius:4px!important;box-shadow:4px 4px 0 #000}body[data-theme=neo] button:hover:not(:disabled){transform:translate(4px,4px);box-shadow:none}
 body[data-theme=midnight] .text-gray-500,body[data-theme=midnight] .text-gray-600,body[data-theme=midnight] .text-muted{color:#c2ccd8!important}
+
+/* Shared component colors, including dynamically rendered workspace views. */
+body { --theme-muted:#6b7280; --theme-subtle:#727b86; --theme-on-ink:#fff; color-scheme:light; }
+body[data-theme=sage] { --theme-panel:#f7faf8; --theme-muted:#4e685b; --theme-subtle:#576e62; --theme-on-ink:#fff; }
+body[data-theme=midnight] { --theme-muted:#bbc7d5; --theme-subtle:#a9b9cc; --theme-on-ink:#171c24; color-scheme:dark; }
+body[data-theme=neo] { --theme-page:#ffe17c; --theme-panel:#fff; --theme-muted:#39473f; --theme-subtle:#47584e; --theme-on-ink:#fff; }
+body .bg-page, body #mainShell { background-color:var(--theme-page)!important; }
+body .bg-white, body .bg-panel { background-color:var(--theme-panel)!important; }
+body .bg-sidebar, body .bg-gray-50, body .bg-gray-100 { background-color:var(--theme-sidebar)!important; }
+body .bg-hover, body .bg-gray-200 { background-color:var(--theme-hover)!important; }
+body .bg-ink, body .bg-black, body .bg-gray-900 { background-color:var(--theme-ink)!important; color:var(--theme-on-ink)!important; }
+body .text-gray-900, body .text-gray-800, body .text-gray-700, body .text-black { color:var(--theme-text)!important; }
+body .text-muted, body .text-gray-500, body .text-gray-600 { color:var(--theme-muted)!important; }
+body .text-subtle, body .text-gray-400 { color:var(--theme-subtle)!important; }
+body .border-gray-100, body .border-gray-200, body .border-gray-300 { border-color:var(--theme-line)!important; }
+body input:not([type=checkbox]):not([type=radio]), body textarea, body select {
+  background-color:var(--theme-panel)!important; color:var(--theme-text)!important; border-color:var(--theme-line)!important;
+}
+body input::placeholder, body textarea::placeholder { color:var(--theme-muted); opacity:1; }
+body button:hover:not(:disabled), body a.nav-row:hover { background-color:var(--theme-hover)!important; color:var(--theme-text)!important; }
+body button:focus-visible, body a:focus-visible, body input:focus-visible, body textarea:focus-visible, body select:focus-visible {
+  outline:2px solid var(--theme-ink); outline-offset:3px;
+}
+body button:disabled { opacity:.5; cursor:not-allowed; }
+body .group:hover .group-hover\:bg-ink { background-color:var(--theme-ink)!important; color:var(--theme-on-ink)!important; }
+body .group:hover .group-hover\:text-white { color:var(--theme-on-ink)!important; }
+body #newChatBtn, body #sendButton { color:var(--theme-on-ink)!important; }
+body[data-theme=neo] #pageContent .border, body[data-theme=neo] input, body[data-theme=neo] textarea, body[data-theme=neo] select {
+  border:2px solid #000!important; border-radius:4px!important;
+}
+body[data-theme=neo] #pageContent section, body[data-theme=neo] #dropZone { box-shadow:4px 4px 0 #000; }
+body[data-theme=midnight] .shadow-sm, body[data-theme=midnight] .shadow-xl { box-shadow:none; }
+@media (prefers-reduced-motion:reduce) { body button { transition:none!important; } body[data-theme=neo] button:hover:not(:disabled) { transform:none; } }
