@@ -1,5 +1,5 @@
 const themeStorageKey = "judicex.theme";
-const themeChoices = ["classic", "sage", "midnight", "neo", "cupcake", "retro", "dracula", "nord", "business", "winter"];
+const themeChoices = ["classic", "sage", "midnight", "cupcake", "retro", "dracula", "nord", "business", "winter"];
 function applyTheme(theme) {
   const selected = themeChoices.includes(theme) ? theme : "classic";
   document.body.dataset.theme = selected;
@@ -1418,11 +1418,12 @@ function renderDedicatedView(view = state.currentView) {
     matters: renderDedicatedMatters,
   };
   els.pageContent.innerHTML = (renderers[view] || renderDedicatedDashboard)();
-  const themeSelect = document.getElementById("theme-choice");
-  if (themeSelect) {
-    themeSelect.value = document.body.dataset.theme || "classic";
-    themeSelect.addEventListener("change", () => applyTheme(themeSelect.value));
-  }
+  document.querySelectorAll('input[name="workspace-theme"]').forEach((radio) => {
+    radio.checked = radio.value === document.body.dataset.theme;
+    radio.addEventListener("change", () => {
+      if (radio.checked) applyTheme(radio.value);
+    });
+  });
 }
 
 function renderDedicatedOnboarding() {
@@ -2096,20 +2097,30 @@ function renderSettingsHub() {
       <section class="theme-picker rounded-md border border-line bg-white p-4">
         <h2 class="mb-1 text-sm font-semibold">Appearance</h2>
         <p class="mb-3 text-sm text-gray-500">Choose a color theme for this browser.</p>
-        <label class="sr-only" for="theme-choice">Color theme</label>
-        <select id="theme-choice" class="h-10 w-full max-w-sm rounded-md border border-line px-3 text-sm">
-          <option value="classic">Classic (default)</option>
-          <option value="sage">Sage</option>
-          <option value="midnight">Midnight</option>
-          <option value="neo">Neo-Brutalist</option>
-          <option value="cupcake">Cupcake (daisyUI)</option>
-          <option value="retro">Retro (daisyUI)</option>
-          <option value="dracula">Dracula (daisyUI)</option>
-          <option value="nord">Nord (daisyUI)</option>
-          <option value="business">Business (daisyUI)</option>
-          <option value="winter">Winter (daisyUI)</option>
-
-        </select>
+        <fieldset class="theme-options">
+          <legend class="sr-only">Color theme</legend>
+          ${themeChoices.map((theme) => {
+            const palettes = {
+              classic: ["#ffffff", "#f8f8f8", "#111111"],
+              sage: ["#edf2ef", "#dce7e1", "#20352d"],
+              midnight: ["#171c24", "#252e3b", "#91b9d8"],
+              cupcake: ["#faf7f5", "#efe6df", "#65c3c8"],
+              retro: ["#ece3ca", "#e4d8b4", "#ef9995"],
+              dracula: ["#282a36", "#44475a", "#ff79c6"],
+              nord: ["#eceff4", "#d8dee9", "#5e81ac"],
+              business: ["#202020", "#303030", "#1c4e80"],
+              winter: ["#ffffff", "#edf4ff", "#047aff"],
+            };
+            return `<label class="theme-option">
+              <input type="radio" name="workspace-theme" value="${theme}">
+              <span class="theme-option-content">
+                <span class="theme-swatches" aria-hidden="true">${palettes[theme].map(color => `<span style="background:${color}"></span>`).join("")}</span>
+                <span class="theme-option-name">${theme.charAt(0).toUpperCase() + theme.slice(1)}</span>
+                <span class="theme-option-detail">${theme === "classic" ? "Default" : ["sage", "midnight"].includes(theme) ? "Workspace" : "daisyUI"}</span>
+              </span>
+            </label>`;
+          }).join("")}
+        </fieldset>
       </section>
       <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
         ${cards.map((card) => `
