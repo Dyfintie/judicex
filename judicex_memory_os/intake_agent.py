@@ -21,10 +21,11 @@ COPILOT_PROMPT = (
 
 
 class IntakeAgent:
-    def __init__(self, url, model, key):
+    def __init__(self, url, model, key, http_proxy=""):
         self.model = model
         self.client = OpenAICompatibleClient(
-            base_url=url, api_key=key, provider_label="Intake model", api_key_required=False, timeout=30,
+            base_url=url, api_key=key, provider_label="Intake model", api_key_required=False,
+            timeout=30, http_proxy=http_proxy,
         )
 
     def request(self, prompt, data):
@@ -107,4 +108,7 @@ def make_intake_agent():
     model = os.getenv("JUDICEX_INTAKE_AGENT_MODEL", "").strip()
     if not (base_url and model):
         return None
-    return IntakeAgent(base_url, model, os.getenv("JUDICEX_INTAKE_AGENT_KEY", ""))
+    return IntakeAgent(
+        base_url, model, os.getenv("JUDICEX_INTAKE_AGENT_KEY", ""),
+        http_proxy=os.getenv("JUDICEX_INTAKE_AGENT_HTTP_PROXY", "").strip(),
+    )

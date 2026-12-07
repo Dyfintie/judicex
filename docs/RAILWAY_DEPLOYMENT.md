@@ -20,6 +20,23 @@ Configure these variables in Railway before generating a public HTTPS domain.
 
 The cloud entry point defaults to Gemini 3.8 Flash when an AI Studio key is present. To use a private OpenAI-compatible proxy, set `JUDICEX_INTAKE_AGENT_URL` and `JUDICEX_INTAKE_AGENT_MODEL` explicitly. Deepgram streams captions after both participants consent. LangGraph uses finalized statements to update the draft and follow-up questions. Gemini adds model-assisted extraction and the lawyer's Copilot chat. The local field rules still run when the model is unavailable. The hosted image uses manual statements as the speech fallback.
 
+## Use EasyCLIProxyAPI over Tailscale
+
+On the laptop, connect Tailscale and start EasyCLIProxyAPI with the Antigravity account signed in. Keep EasyCLIProxyAPI on `127.0.0.1:8317`. Run `python3 deploy/easycli_gateway.py` with `JUDICEX_GATEWAY_BIND` set to the output of `tailscale ip -4` and `JUDICEX_INTAKE_AGENT_KEY` set to a generated bearer token. The gateway listens on the Tailnet address at port `8318` and requires the token for chat completions. The laptop and proxy must be running when Copilot is used.
+
+In the Railway web service, set the following variables.
+
+| Variable | Value |
+| --- | --- |
+| `JUDICEX_TAILSCALE` | `1` |
+| `TS_AUTHKEY` | One-time Tailscale enrollment key, stored as a sealed variable |
+| `JUDICEX_INTAKE_AGENT_HTTP_PROXY` | `http://127.0.0.1:1055` |
+| `JUDICEX_INTAKE_AGENT_URL` | `http://LAPTOP_TAILSCALE_IP:8318/v1` |
+| `JUDICEX_INTAKE_AGENT_MODEL` | `gemini-3-flash` or an available EasyCLIProxyAPI model ID |
+| `JUDICEX_INTAKE_AGENT_KEY` | The laptop gateway bearer token |
+
+Keep `/data` mounted so the cloud device's enrollment survives deploys. Remove `TS_AUTHKEY` once the Railway device has joined. The HTTP connection to the gateway travels inside Tailscale's encrypted network. Check that the tailnet policy lets the Railway device reach the laptop's TCP port `8318`. For a smoke test, start a fictional consultation and verify that the lawyer's Copilot returns a streamed answer grounded in its transcript or an uploaded document.
+
 ## Video relay
 
 Use an authenticated managed TURN relay for calls between different networks. Set the web service's RTC configuration to the relay URLs and credentials issued by your provider. The example below uses TURN over TLS on port 443. Include the provider's UDP option when available.

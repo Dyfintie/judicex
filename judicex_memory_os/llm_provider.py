@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 
 SETTINGS_KEY = "llm"
 
@@ -274,12 +274,18 @@ def test_provider(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 class OpenAICompatibleClient:
-    def __init__(self, *, base_url: str, api_key: str, provider_label: str, api_key_required: bool = True, timeout: int = 600) -> None:
+    def __init__(self, *, base_url: str, api_key: str, provider_label: str, api_key_required: bool = True, timeout: int = 600, http_proxy: str = "") -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.provider_label = provider_label
         self.api_key_required = api_key_required
         self.timeout = timeout
+        self.opener = build_opener(ProxyHandler({"http": http_proxy, "https": http_proxy})) if http_proxy else None
+
+    def _open(self, request, *, timeout):
+        if self.opener:
+            return self.opener.open(request, timeout=timeout)
+        return urlopen(request, timeout=timeout)
 
     def _chat_params(self, model, messages, temperature, *, stream):
         if self.api_key_required and not self.api_key:
@@ -297,7 +303,10 @@ class OpenAICompatibleClient:
 
     def chat(self, model: str, messages: list[dict[str, str]], temperature: float = 0.0) -> str:
         payload, headers = self._chat_params(model, messages, temperature, stream=False)
-        body = _post_json(f"{self.base_url}/chat/completions", payload, headers=headers, timeout=self.timeout)
+        body = _post_json(
+            f"{self.base_url}/chat/completions", payload, headers=headers,
+            timeout=self.timeout, opener=self._open,
+        )
         try:
             return str(body["choices"][0]["message"]["content"])
         except (KeyError, IndexError, TypeError) as exc:
@@ -307,7 +316,7 @@ class OpenAICompatibleClient:
         payload, headers = self._chat_params(model, messages, temperature, stream=True)
         headers["Accept"] = "text/event-stream"
         request = _json_post_request(f"{self.base_url}/chat/completions", payload, headers)
-        with urlopen(request, timeout=self.timeout) as response:
+        with self._open(request, timeout=self.timeout) as response:
             if response.headers.get_content_type() == "application/json":
                 yield json.load(response)["choices"][0]["message"]["content"]
                 return
@@ -396,10 +405,10 @@ def _json_post_request(url, payload, headers):
     )
 
 
-def _post_json(url: str, payload: dict[str, Any], *, headers: dict[str, str], timeout: int) -> dict[str, Any]:
+def _post_json(url: str, payload: dict[str, Any], *, headers: dict[str, str], timeout: int, opener=None) -> dict[str, Any]:
     request = _json_post_request(url, payload, headers)
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with (opener or urlopen)(request, timeout=timeout) as response:
             return json.loads(response.read().decode("utf-8"))
     except HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="ignore")
