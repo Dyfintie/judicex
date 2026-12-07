@@ -503,10 +503,16 @@ async function ensureChatSession(seedTitle = "") {
   return session.id;
 }
 
-async function loadChatSession(sessionId, options = {}) {
-  if (!sessionId) return;
-  const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`);
-  const session = payload.session;
+// Bounded, tab-local cache. SQLite remains authoritative.
+const chatCache = new Map();
+let chatLoadVersion = 0;
+function cacheChat(session) {
+  chatCache.delete(session.id);
+  chatCache.set(session.id, session);
+  while (chatCache.size > 10) chatCache.delete(chatCache.keys().next().value);
+}
+function renderChatSession(session, options = {}) {
+  setChatNotice("");
   state.activeChatSessionId = session.id;
   try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (error) {}
   renderChatSessions();
@@ -523,6 +529,30 @@ async function loadChatSession(sessionId, options = {}) {
   if (options.navigate !== false) {
     navigateView("chat");
   }
+}
+async function loadChatSession(sessionId, options = {}) {
+  if (!sessionId || state.sendingChat) return;
+  const version = ++chatLoadVersion;
+  const cached = chatCache.get(sessionId);
+  if (cached) { cacheChat(cached); renderChatSession(cached, options); }
+  try {
+    const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`);
+    if (version !== chatLoadVersion || state.sendingChat) return;
+    cacheChat(payload.session);
+    if (!cached || JSON.stringify(cached) !== JSON.stringify(payload.session)) renderChatSession(payload.session, options);
+  } catch (error) {
+    if (version !== chatLoadVersion) return;
+    if (!cached) throw error;
+    setChatNotice('Could not refresh this chat. Showing the last loaded messages.');
+  }
+}
+function setChatNotice(text) {
+  let node = document.getElementById('chatNotice');
+  if (!node) {
+    node = document.createElement('p'); node.id = 'chatNotice'; node.setAttribute('role', 'status');
+    node.className = 'mb-3 text-sm text-gray-600'; els.messageList.before(node);
+  }
+  node.textContent = text;
 }
 
 async function deleteChatSession(sessionId) {
