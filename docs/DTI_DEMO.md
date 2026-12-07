@@ -1,6 +1,6 @@
 # DTI demo — Video consultation to client intake
 
-Judicex starts with the [original open-source matter workspace](https://github.com/JustVugg/judicex). This demo adds a private client link, a two-person WebRTC call, file upload into an existing matter, and a reviewable intake draft for a fictional unpaid invoice.
+Judicex starts with the [original open-source matter workspace](https://github.com/JustVugg/judicex). The demo adds a private client link, a two-person WebRTC call, file upload into an existing matter, and a lawyer-reviewed intake draft. Use the setup below for either case. Follow [The Moved Fence](DTI_FARM_BOUNDARY_DEMO.md) for the farm scenario or the [manual transcript rehearsal](#manual-transcript-rehearsal) for the unpaid invoice.
 
 ## Intake design
 
@@ -47,7 +47,9 @@ JUDICEX_INTAKE_DEMO=1 JUDICEX_LOCAL_PASSWORD='dti-demo-only' \
   judicex web --db ./dti-demo.db --port 5051
 ```
 
-Open [the Judicex workspace](http://127.0.0.1:5051/matters) in Firefox. Use a fresh demo database and fictional details. In the lawyer view, sign in with `dti-demo-only` and create a matter titled **Asha Rao — unpaid invoice**. Open **Video intake demo** from the sidebar. Run the demo on one computer with two Firefox contexts, for example a regular and a private window. Camera and microphone access require localhost or HTTPS. Use headphones or mute the playback on one side to avoid feedback. If the network or device prevents a direct WebRTC connection, the room can still demonstrate uploads and text intake.
+Open [the lawyer intake workspace](http://127.0.0.1:5051/intake) in Firefox and sign in with `dti-demo-only`. For the invoice, select **Unpaid invoice** and create a matter titled **Asha Rao — unpaid invoice**. For the farm scenario, follow the [farm setup and script](DTI_FARM_BOUNDARY_DEMO.md#set-up-before-presenting). Use fictional details and a fresh demo database.
+
+Run both roles on one computer with two Firefox windows, one regular and one private. Start with headphones or mute playback on one side to avoid feedback. Camera and microphone access require localhost or HTTPS. If WebRTC fails, uploads and manual text intake remain available. For live English captions, install and cache the [local speech model](#optional-local-transcription) before starting the server.
 
 ### Connect a phone over Tailscale
 
@@ -82,7 +84,7 @@ Restart Judicex after installing the extra. The app prefers the cached English `
 
 ### Optional LangGraph workflow
 
-The lawyer's form suggests one follow-up at a time and prioritizes a conflicting field over an empty one. Ending the call changes the workflow to lawyer review, where the lawyer can edit the fields and save the draft. The built-in runner and the optional LangGraph runner use the same rules. Both run locally without an API key.
+**Ask next** shows up to three follow-ups and prioritizes conflicting fields. Ending the call changes the workflow to lawyer review, where the lawyer can edit the fields and save the draft. The built-in runner and the optional LangGraph runner use the same rules. Both run locally without an API key.
 
 ```bash
 pip install -e '.[workflow]'
@@ -153,10 +155,11 @@ Use **Open matter documents** to see the saved draft and original upload togethe
 3. Share both due dates. Let the audience see the conflict clear the suggested value. Open the invoice, confirm the date, end the call, and save under the matter.
 4. Return to the deck and show how the team will measure time to a reviewed draft, field accuracy, and lawyer corrections.
 
-Run the browser rehearsal from the repository root. It creates a disposable local database and uses simulated camera and microphone devices.
+Run the checks from the repository root with the demo's virtual environment activated. The Firefox rehearsal uses the invoice scenario, a disposable local database, and simulated camera and microphone devices.
 
 ```bash
 pip install -e '.[test]'
+python -m unittest discover -s tests
 python -m playwright install firefox
 python -m scripts.rehearse_intake
 ```
