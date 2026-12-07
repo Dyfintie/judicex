@@ -110,13 +110,13 @@ def _read_pdf_file(path: Path) -> PrivateDocumentIngestion:
     for index, page in enumerate(reader.pages, start=1):
         text = page.extract_text() or ""
         if text.strip():
-            pages.append(f"[pagina {index}]\n{text.strip()}")
+            pages.append(f"[Page {index}]\n{text.strip()}")
     content = "\n\n".join(pages).strip()
     status = "text_extracted" if content else "no_extractable_text"
     if not content:
         content = (
-            f"PDF caricato: {path.name}.\n"
-            "Il file non contiene testo estraibile con il parser PDF disponibile."
+            f"Uploaded PDF: {path.name}.\n"
+            "The PDF reader could not extract any text."
         )
     return PrivateDocumentIngestion(
         content=content,
@@ -146,7 +146,7 @@ def _read_docx_file(path: Path) -> PrivateDocumentIngestion:
     content = "\n".join(parts).strip()
     status = "text_extracted" if content else "no_extractable_text"
     if not content:
-        content = f"DOCX caricato: {path.name}.\nIl file non contiene testo estraibile."
+        content = f"Uploaded DOCX: {path.name}.\nThe document contains no extractable text."
     return PrivateDocumentIngestion(
         content=content,
         metadata={
@@ -177,8 +177,8 @@ def _read_image_file(path: Path) -> PrivateDocumentIngestion:
         }
     return PrivateDocumentIngestion(
         content=(
-            f"Immagine caricata: {path.name}.\n"
-            f"Formato: {metadata['file_format']}; dimensioni: {metadata['width']}x{metadata['height']}."
+            f"Uploaded image: {path.name}.\n"
+            f"Format: {metadata['file_format']}; dimensions: {metadata['width']}x{metadata['height']}."
         ),
         metadata=metadata,
         suggested_kind="image",
@@ -189,8 +189,8 @@ def _read_binary_file(path: Path) -> PrivateDocumentIngestion:
     suffix = path.suffix.lower().lstrip(".") or "binary"
     return PrivateDocumentIngestion(
         content=(
-            f"File caricato: {path.name}.\n"
-            "Il formato è stato conservato come allegato, ma non contiene testo estraibile dal parser corrente."
+            f"Uploaded file: {path.name}.\n"
+            "The file was saved as an attachment. The current reader cannot extract text from this format."
         ),
         metadata={"file_format": suffix, "text_extraction": "unsupported_binary"},
         suggested_kind="attachment",
