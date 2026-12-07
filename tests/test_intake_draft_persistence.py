@@ -143,6 +143,20 @@ class IntakeDraftPersistenceTests(unittest.TestCase):
         self.assertIn("Payment due on: Pending", doc["content"])
         self.assertEqual(doc["metadata"]["unresolved_fields"], ["other_party", "amount", "sent_date", "due_date"])
 
+    def test_cleared_suggestion_retains_its_sources_in_the_saved_draft(self):
+        for _ in range(2):
+            self.assertEqual(self.share("My name is Asha Rao.").status_code, 200)
+        self.lawyer.post(self.lawyer_room, json={"action": "end"})
+        fields = dict.fromkeys(("client", "other_party", "amount", "sent_date", "due_date"), "")
+        saved = self.lawyer.post(self.lawyer_room, json={
+            "action": "save", "fields": fields, "notes": "Confirm the name at the next meeting.",
+        })
+        self.assertEqual(saved.status_code, 200)
+        doc = self.lawyer.get(f"/api/matter-documents/{saved.json['saved']}").json["document"]
+        summary = "Unresolved (Pending) — unconfirmed suggestion “Asha Rao” from statements 1, 2"
+        self.assertIn(f"Client name: {summary}", doc["content"])
+        self.assertEqual(doc["metadata"]["source_references"]["client"]["summary"], summary)
+
     def test_save_validation_authorization_and_error_handling(self):
         self.assertEqual(self.share("My name is Asha Rao.").status_code, 200)
         fields = {"client": "Asha Rao", "other_party": "", "amount": "", "sent_date": "", "due_date": ""}

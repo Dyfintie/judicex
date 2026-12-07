@@ -58,6 +58,12 @@ def _build_source_references(form, reviewed_fields, unresolved_fields, field_spe
                     for c in candidates
                 )
                 summary = f"Unresolved (Pending) — conflicting candidates: {cand_desc}"
+            elif status_kind == "suggested" and candidates:
+                candidate = candidates[0]
+                turns = candidate["turns"]
+                noun = "statement" if len(turns) == 1 else "statements"
+                sources = ", ".join(map(str, turns))
+                summary = f"Unresolved (Pending) — unconfirmed suggestion “{candidate['value']}” from {noun} {sources}"
             elif hints:
                 hint_desc = "; ".join(f"statement {h['turn']}: {h['text']}" for h in hints)
                 summary = f"Unresolved (Pending) — {hint_desc}"
