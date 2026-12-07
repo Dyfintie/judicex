@@ -5,6 +5,7 @@ const role = document.body.dataset.role;
 const lawyer = role === "lawyer";
 const status = (text) => { byId("status").textContent = text; };
 const formInputs = new Map();
+let reviewState;
 const fragment = new URLSearchParams(location.hash.slice(1));
 let room = fragment.get("room");
 const invite = fragment.get("key");
@@ -188,10 +189,19 @@ byId("invoice-preview")?.addEventListener("close", () => {
   byId("invoice-preview-body").replaceChildren();
 });
 
-function updateQuestions(state, nextStep) {
+function updateQuestions(state) {
   const list = byId("next-questions");
   if (!list) return;
-  const questions = state.follow_ups ?? (state.follow_up ? [state.follow_up] : []);
+  const available = state.available_follow_ups ?? state.follow_ups ?? (state.follow_up ? [state.follow_up] : []);
+  const questions = available.filter(({ field }) => !isFieldChecked(formInputs.get(field))).slice(0, 3);
+  const phaseText = {
+    collecting: "All fields are ready. End the call when ready to review.",
+    ready_for_review: "All fields have suggestions. End the call when ready to review.",
+    lawyer_review: "Review the draft below and save it to the matter.",
+    saved: "The reviewed draft is in the matter.",
+  };
+  const nextStep = questions[0]?.question || phaseText[state.phase] || "";
+  if (byId("next-step").textContent !== nextStep) byId("next-step").textContent = nextStep;
   const count = byId("question-count");
   count.hidden = !questions.length;
   count.textContent = String(questions.length);
@@ -219,10 +229,14 @@ function updateQuestions(state, nextStep) {
   list.replaceChildren(...items);
 }
 
+function isFieldChecked(entry) {
+  return Boolean(entry?.input.value && entry.verified === entry.input.value);
+}
+
 function updateReviewStates() {
   let checked = 0;
   for (const entry of formInputs.values()) {
-    const verified = !!entry.input.value && entry.verified === entry.input.value;
+    const verified = isFieldChecked(entry);
     const state = verified ? "verified" : entry.status;
     if (verified) checked++;
     entry.row.dataset.status = state;
@@ -236,17 +250,11 @@ function updateReviewStates() {
     entry.reset.hidden = entry.status !== "suggested" || entry.input.value === entry.suggestion;
   }
   if (byId("form-progress")) byId("form-progress").textContent = `${checked} of ${formInputs.size} checked`;
+  if (reviewState) updateQuestions(reviewState);
 }
 
 function updateForm(state) {
-  const phaseText = {
-    ready_for_review: "All fields have suggestions. End the call when ready to review.",
-    lawyer_review: "Review the draft below and save it to the matter.",
-    saved: "The reviewed draft is in the matter.",
-  };
-  const nextStep = state.follow_up?.question || phaseText[state.phase] || "";
-  if (byId("next-step").textContent !== nextStep) byId("next-step").textContent = nextStep;
-  updateQuestions(state, nextStep);
+  reviewState = state;
   list("transcript", state.turns.map((turn) => turn.speaker
     ? `${turn.speaker === "lawyer" ? "Lawyer" : "Client"} · ${turn.text}` : turn.text));
   const agentStatus = byId("intake-agent-status");
