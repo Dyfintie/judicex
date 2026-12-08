@@ -741,6 +741,10 @@ async function selectMatter(matterId) {
 }
 
 function renderActiveMatter() {
+  const reviewLink = document.getElementById("matterReviewLink");
+  if (reviewLink) reviewLink.href = state.activeMatterId
+    ? `/matter-review?matter=${encodeURIComponent(state.activeMatterId)}`
+    : "/matter-review";
   const matter = activeMatter();
   const intakeLink = document.getElementById("videoIntakeLink");
   if (intakeLink) intakeLink.href = matter ? `/intake?matter=${encodeURIComponent(matter.id)}` : "/intake";
