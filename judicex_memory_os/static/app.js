@@ -501,6 +501,7 @@ function invalidateChatCache(path, broadcast = true) {
   ++chatLoadVersion;
   loadingChat = false;
   if (path.includes('/auth/') || path.includes('/backup')) {
+    clearWorkspaceRecovery();
     ++chatSecurityVersion;
     pendingChatTurn?.controller?.abort();
     pendingChatTurn = null;
@@ -635,8 +636,10 @@ async function deleteChatSession(sessionId) {
   if (!sessionId || state.sendingChat || pendingChatTurn) return;
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`, {method: "DELETE"});
   state.chatSessions = visibleChatSessions(payload.sessions);
+  try { localStorage.removeItem("judicex.unsent." + sessionId); } catch (_) {}
   if (state.activeChatSessionId === sessionId) {
     state.activeChatSessionId = "";
+    recoverChatDraft("");
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
     els.messageList.innerHTML = "";
     resetMessageCopies();
@@ -4309,6 +4312,16 @@ async function ensureActiveMatter() {
 }
 
 let recoveredDraftKey = '';
+function clearWorkspaceRecovery() {
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('judicex.unsent.') || key.startsWith('judicex.reviewTab.') ||
+          ['judicex.activeMatter', 'judicex.recentMatters'].includes(key)) localStorage.removeItem(key);
+    }
+  } catch (_) {}
+  if (els.questionInput) els.questionInput.value = '';
+}
+
 function recoverChatDraft(sessionId) {
   const key = 'judicex.unsent.' + (sessionId || 'new');
   if (key === recoveredDraftKey) return;
