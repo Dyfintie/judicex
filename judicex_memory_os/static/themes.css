@@ -79,3 +79,8 @@ body.has-messages .composer-wrap {
   border-top: 0 !important;
   background: var(--theme-page) !important;
 }
+/* Keep the upload surface inside the composer's rounded border. */
+body #chatForm > #dropZone {
+  border-radius: inherit;
+  background: transparent !important;
+}
