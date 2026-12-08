@@ -1,6 +1,14 @@
+import sys
 import unittest
+from datetime import date, datetime
+from pathlib import Path
 
-from judicex_memory_os.intake_extraction import LAND_FIELDS, parse_date, suggestions
+from judicex_memory_os.intake_extraction import (
+    LAND_FIELDS, parse_date, resolve_relative_date, suggestions, words_to_number,
+)
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import score_intake_extraction  # noqa: E402
 
 
 def form(*lines):
@@ -83,6 +91,26 @@ class ConflictTests(unittest.TestCase):
         )
         self.assertEqual(result["amount"]["status"], "suggested")
         self.assertEqual(result["amount"]["candidates"][0]["turns"], [1, 2, 3, 4])
+
+    def test_lakh_and_crore_amounts(self):
+        result = form(
+            "The invoice was for 1.5 lakh rupees.",
+            "It says Rs 1,50,000 on it.",
+            "So 1.5 lakh in total.",
+            "That is ₹1.5 lakhs.",
+        )
+        self.assertEqual(result["amount"]["status"], "suggested")
+        self.assertEqual(result["amount"]["candidates"][0]["turns"], [1, 2, 3, 4])
+        self.assertEqual(form("The contract was worth INR 2 crore.")["amount"]["value"], "INR 2 crore")
+        self.assertEqual(form("The invoice was for 2 lakh and 20,000 rupees.")["amount"]["status"], "conflicting")
+
+    def test_lakh_payment_is_a_hint(self):
+        field = form("They paid 1 lakh last week.")["amount"]
+        self.assertEqual(field["status"], "missing")
+        self.assertEqual(len(field["hints"]), 1)
+
+    def test_lakh_does_not_match_inside_words(self):
+        self.assertEqual(form("I had 2 lakhsmi idols.")["amount"]["status"], "missing")
 
     def test_different_amounts_conflict(self):
         result = form("The invoice was for 18,000 rupees.", "Actually the invoice was INR 20,000.")
@@ -187,6 +215,133 @@ class FalsePositiveTests(unittest.TestCase):
         result = form("I sent the invoice to Northstar Studio by email on 12 November 2026.")
         self.assertEqual(result["other_party"]["value"], "Northstar Studio")
         self.assertEqual(result["sent_date"]["value"], "12 November 2026")
+
+    def test_other_party_keeps_company_suffix(self):
+        result = form(
+            "I sent the invoice to Northstar Studio Pvt. Ltd. on 12 November 2026.",
+            "I invoiced Northstar Studio Pvt. Ltd.",
+        )
+        self.assertEqual(result["other_party"]["status"], "suggested")
+        self.assertEqual(result["other_party"]["value"], "Northstar Studio Pvt. Ltd")
+        self.assertEqual(result["sent_date"]["value"], "12 November 2026")
+        self.assertEqual(form("I invoiced Acme Ltd. They never paid.")["other_party"]["value"], "Acme Ltd")
+        self.assertEqual(form("I invoiced Rao & Sons, Inc. last month.")["other_party"]["value"], "Rao & Sons")
+
+
+class FarmPhrasingTests(unittest.TestCase):
+    def land(self, *lines):
+        return suggestions([{"text": line} for line in lines], fields=LAND_FIELDS)
+
+    def test_village_before_the_word_village(self):
+        for line in ("I am from Shirur village.", "My field is in Shirur village.", "The village is Shirur."):
+            with self.subTest(line=line):
+                self.assertEqual(self.land(line)["village"]["value"], "Shirur")
+        self.assertEqual(self.land("I walked to the village yesterday.")["village"]["status"], "missing")
+
+    def test_other_ways_to_say_the_fence_moved(self):
+        for line in (
+            "The neighbour shifted the fence by two metres.",
+            "My neighbor pushed his boundary into my field.",
+            "My neighbour has moved the fence two feet.",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.land(line)["issue"]["status"], "suggested")
+
+    def test_other_ways_to_say_first_noticed(self):
+        for line in (
+            "I first saw it on 3 October 2026.",
+            "I noticed the new fence on 3 October 2026.",
+            "I spotted the change on 3 October 2026.",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.land(line)["observed_date"]["value"], "3 October 2026")
+        self.assertEqual(self.land("I saw the lawyer on 3 October 2026.")["observed_date"]["status"], "missing")
+
+
+class CaseSheetTests(unittest.TestCase):
+    def test_every_sample_statement_gets_the_expected_value(self):
+        for case in score_intake_extraction.load_cases():
+            with self.subTest(profile=case["profile"], field=case["field"], text=case["text"]):
+                passed, got = score_intake_extraction.run_case(case)
+                self.assertTrue(passed, f"expected {case['expect']!r}, got {got!r}")
+
+
+class SpokenNumberTests(unittest.TestCase):
+    def test_words_to_number(self):
+        for text, expected in (
+            ("eighteen thousand", 18000), ("twenty-five thousand five hundred", 25500),
+            ("two lakh", 200000), ("one lakh twenty five thousand", 125000),
+            ("two crore fifty lakhs", 25000000), ("a thousand", 1000), ("nine hundred and ninety", 990),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(words_to_number(text), expected)
+        self.assertIsNone(words_to_number("rupees"))
+
+    def test_words_and_digits_are_one_amount(self):
+        result = form(
+            "The invoice was for eighteen thousand rupees.",
+            "It says 18,000 rupees.",
+            "That is 18 thousand rupees.",
+        )
+        self.assertEqual(result["amount"]["status"], "suggested")
+        self.assertEqual(result["amount"]["candidates"][0]["turns"], [1, 2, 3])
+
+    def test_devanagari_lakh_matches_digits(self):
+        result = form("बिल २ लाख रुपये का था.", "The invoice was for 2,00,000 rupees.")
+        self.assertEqual(result["amount"]["status"], "suggested")
+
+    def test_indic_and_english_month_are_one_date(self):
+        result = form("Payment was due on 30 नोव्हेंबर 2026.", "Payment was due on 30 November 2026.")
+        self.assertEqual(result["due_date"]["status"], "suggested")
+        self.assertEqual(parse_date("३० नवंबर २०२६"), "2026-11-30")
+
+
+class LandMeasureTests(unittest.TestCase):
+    def land(self, *lines):
+        return suggestions([{"text": line} for line in lines], fields=LAND_FIELDS)
+
+    def test_same_area_in_words_and_digits(self):
+        self.assertEqual(self.land("My field is 2 acres.", "I have two acre.")["area"]["status"], "suggested")
+
+    def test_different_areas_conflict(self):
+        self.assertEqual(self.land("My field is 2 acres.", "My field is 20 guntha.")["area"]["status"], "conflicting")
+
+    def test_distance_needs_a_moved_boundary(self):
+        field = self.land("The neighbour shifted the fence by 2 metres.", "The road is 200 metres away.")["distance"]
+        self.assertEqual(field["status"], "suggested")
+        self.assertEqual(field["value"], "2 metres")
+
+
+class RelativeDateTests(unittest.TestCase):
+    # Tuesday 8 December 2026.
+    TODAY = date(2026, 12, 8)
+
+    def test_resolve_relative_date(self):
+        for phrase, expected in (
+            ("yesterday", date(2026, 12, 7)), ("today", self.TODAY), ("tomorrow", date(2026, 12, 9)),
+            ("last Monday", date(2026, 12, 7)), ("last Tuesday", date(2026, 12, 1)),
+            ("next Tuesday", date(2026, 12, 15)), ("next Friday", date(2026, 12, 11)),
+            ("a week ago", date(2026, 12, 1)),
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(resolve_relative_date(phrase, self.TODAY), expected)
+        for phrase in ("this Friday", "last week", "next month", "a few days ago", "early November"):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(resolve_relative_date(phrase, self.TODAY))
+
+    def test_hint_offers_the_date_to_confirm_but_does_not_fill_the_field(self):
+        said_at = datetime(2026, 12, 8, 11, 0).timestamp()
+        field = suggestions([{"text": "Payment was due last Monday.", "received_at": said_at}])["due_date"]
+        self.assertEqual(field["status"], "missing")
+        self.assertEqual(field["value"], "")
+        hint = field["hints"][0]["text"]
+        self.assertIn("not a full date", hint)
+        self.assertIn("If it was said on 8 December 2026, it means 7 December 2026.", hint)
+        self.assertIn("Confirm", hint)
+
+    def test_vague_phrase_gets_no_date(self):
+        field = suggestions([{"text": "I sent the invoice last week."}])["sent_date"]
+        self.assertNotIn("it means", field["hints"][0]["text"])
 
 
 if __name__ == "__main__":
