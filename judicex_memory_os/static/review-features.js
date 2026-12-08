@@ -67,6 +67,7 @@
     const tabs = {};
     const show = async key => {
         active = key;
+        window.dispatchEvent(new CustomEvent("review-tab", {detail:key}));
         const v = ++version;
         $('status').textContent = '';
         $('timelineView').hidden = key !== 'timeline';

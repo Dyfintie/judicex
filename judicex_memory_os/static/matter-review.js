@@ -136,7 +136,8 @@
     api('/api/state').then(data => {
         data.matters.forEach(m => el('matter').add(new Option(m.title, m.id)));
         if (data.matters.length) {
-            const requested = new URLSearchParams(location.search).get('matter');
+            let requested = new URLSearchParams(location.search).get('matter');
+            if (!requested) { try { requested = localStorage.getItem('judicex.activeMatter'); } catch (_) {} }
             if (data.matters.some(m => m.id === requested)) el('matter').value = requested;
             awaitReady();
         }

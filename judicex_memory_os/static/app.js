@@ -540,6 +540,7 @@ function cacheChat(session) {
 function renderChatSession(session, options = {}) {
   setChatNotice("");
   state.activeChatSessionId = session.id;
+  recoverChatDraft(session.id);
   try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (error) {}
   renderChatSessions();
   els.messageList.innerHTML = "";
@@ -672,7 +673,8 @@ async function loadState() {
   await loadChatSessions();
   renderMatterList();
   if (!state.activeMatterId && state.matters.length) {
-    const requestedMatter = new URLSearchParams(location.search).get("matter");
+    let requestedMatter = new URLSearchParams(location.search).get("matter");
+    if (!requestedMatter) { try { requestedMatter = localStorage.getItem("judicex.activeMatter"); } catch (_) {} }
     const initialMatter = state.matters.find((matter) => matter.id === requestedMatter) || state.matters[0];
     await selectMatter(initialMatter.id);
   } else {
@@ -741,6 +743,7 @@ async function selectMatter(matterId) {
 }
 
 function renderActiveMatter() {
+  try { if (state.activeMatterId) localStorage.setItem("judicex.activeMatter", state.activeMatterId); } catch (_) {}
   const reviewLink = document.getElementById("matterReviewLink");
   if (reviewLink) reviewLink.href = state.activeMatterId
     ? `/matter-review?matter=${encodeURIComponent(state.activeMatterId)}`
@@ -3534,6 +3537,7 @@ if (els.newChatBtn) {
       resetQuestionInputHeight();
     }
     state.activeChatSessionId = "";
+    recoverChatDraft("");
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
     state.recentUserTurns = [];
     els.messageList.replaceChildren();
@@ -4136,6 +4140,7 @@ els.chatForm.addEventListener('submit', async event => {
   const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   pendingChatTurn = {id, securityVersion:chatSecurityVersion, question, sessionId:state.activeChatSessionId,
     matterId:state.activeMatterId, area:els.areaInput.value.trim(), history:[...state.recentUserTurns]};
+  clearRecoveredDraft();
   els.questionInput.value = ''; resetQuestionInputHeight();
   appendMessage('user', question);
   await sendChatTurn(pendingChatTurn);
@@ -4302,6 +4307,25 @@ async function ensureActiveMatter() {
   renderActiveMatter();
   return state.activeMatterId;
 }
+
+let recoveredDraftKey = '';
+function recoverChatDraft(sessionId) {
+  const key = 'judicex.unsent.' + (sessionId || 'new');
+  if (key === recoveredDraftKey) return;
+  recoveredDraftKey = key;
+  try { els.questionInput.value = localStorage.getItem(key) || ''; } catch (_) {}
+  resetQuestionInputHeight();
+}
+function clearRecoveredDraft() {
+  try { localStorage.removeItem(recoveredDraftKey); } catch (_) {}
+}
+els.questionInput.addEventListener('input', () => {
+  try {
+    if (els.questionInput.value) localStorage.setItem(recoveredDraftKey, els.questionInput.value);
+    else localStorage.removeItem(recoveredDraftKey);
+  } catch (_) {}
+});
+recoverChatDraft('');
 
 loadState().catch((error) => {
   appendMessage("assistant", error.message, "Initialization error");
