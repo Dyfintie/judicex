@@ -157,3 +157,20 @@ class ProductivityTests(unittest.TestCase):
             ).status_code,
             400,
         )
+
+    def test_productivity_routes_require_workspace_auth(self):
+        self.app.config["JUDICEX_LOCAL_PASSWORD"] = "fictional-password"
+        for path in [
+            "/api/workspace-home",
+            "/api/review-inbox",
+            "/api/review-undo",
+            self.base + "notebook",
+            self.base + "profile",
+        ]:
+            self.assertEqual(self.client.get(path).status_code, 401, path)
+        self.assertEqual(
+            self.client.post(self.base + "compare", json={}).status_code, 401
+        )
+        self.assertEqual(self.client.post("/api/review-undo/fake").status_code, 401)
+        brief = self.client.get("/matter-review/" + self.mid + "/brief")
+        self.assertNotIn(b"Approved draft revisions", brief.data)

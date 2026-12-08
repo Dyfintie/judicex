@@ -244,7 +244,7 @@ def register_productivity(bp, store_factory):
             a, b = left["content"].splitlines(), right["content"].splitlines()
             blocks = []
             for tag, i, j, k, l in difflib.SequenceMatcher(
-                None, a, b, autojunk=False
+                None, a, b, autojunk=True
             ).get_opcodes():
                 old, new = "\n".join(a[i:j]), "\n".join(b[k:l])
                 tokens = []
