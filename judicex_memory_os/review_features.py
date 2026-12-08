@@ -779,7 +779,10 @@ def register_features(bp, store_factory):
                     reviewed=False,
                 ),
             )
-            return jsonify(matter_id=matter_id, title="DEMO · Northstar unpaid invoice")
+            if data.get("showcase") is True:
+                from .showcase import populate_showcase
+                populate_showcase(store, matter_id, invoice, email)
+            return jsonify(matter_id=matter_id, title=store.get_matter(matter_id)["title"])
 
     @bp.get("/api/matter-review/<matter_id>/revisions/<revision_id>/download")
     def download_revision(matter_id, revision_id):

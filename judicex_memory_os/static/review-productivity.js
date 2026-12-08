@@ -86,3 +86,17 @@
   const link=node('a','Open brief · print or save PDF');link.href='/matter-review/'+encodeURIComponent(window.ReviewUI.$('matter').value)+'/brief';link.target='_blank';link.rel='noopener';panel.append(link);
  });
 })();
+(() => {
+ const {node,api,button,tab}=window.ReviewUI;
+ tab('showcase','Demo profile',async panel=>{
+  panel.append(node('h2','Meet Mira Sen'),node('p','Adv. Mira Sen · Cedar & Finch Demo Chambers · mira.sen@example.test'),node('p','Fictional local profile, not a separate login. The sample includes an invoice dispute, corrected invoice, agreement, sources, chronology, notes, and draft reviews.'));
+  panel.append(button('Load Mira Sen showcase',async()=>{
+   const d=await api('/api/matter-review/demo',{fictional:true,showcase:true});
+   location.href='/matter-review?matter='+encodeURIComponent(d.matter_id)+'&tab=presentation';
+  }));
+ });
+ const badge=node('p','');badge.className='demo-profile-badge';badge.hidden=true;document.querySelector('.review-title').after(badge);
+ let version=0;
+ async function load(){const v=++version;const mid=window.ReviewUI.$('matter').value;if(!mid){badge.hidden=true;return;}try{const d=await api('/api/matter-review/'+encodeURIComponent(mid)+'/profile');if(v!==version)return;badge.hidden=!d.profile;badge.textContent=d.profile?'FICTIONAL DEMO · '+d.profile.name+' · '+d.profile.firm:'';}catch(e){badge.hidden=true;}}
+ window.addEventListener('matterchange',load);window.addEventListener('review-ready',load);
+})();

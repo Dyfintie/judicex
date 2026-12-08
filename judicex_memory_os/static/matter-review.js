@@ -144,6 +144,8 @@
         else {
             el('eventForm').hidden = true;
             el('status').textContent = 'Create a matter in the workspace first.';
+            const tab = new URLSearchParams(location.search).get('tab');
+            if (['demo', 'showcase'].includes(tab)) window.ReviewUI.show(tab);
         }
     }).catch(e => el('status').textContent = e.message);
 })();

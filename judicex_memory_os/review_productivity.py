@@ -168,3 +168,10 @@ def register_productivity(bp, store_factory):
             return render_template('case-brief.html',matter=store.get_matter(matter_id),events=events,
                 documents=documents,evidence=records(store,matter_id,'evidence'),citations=records(store,matter_id,'citation'),
                 issues=inbox_items(store,matter_id),approved=approved,exported_at=now())
+
+    @bp.get('/api/matter-review/<matter_id>/profile')
+    def showcase_profile(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            profiles=records(store,matter_id,'profile')
+            return jsonify(profile=profiles[0] if profiles else None)

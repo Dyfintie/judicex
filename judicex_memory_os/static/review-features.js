@@ -77,7 +77,7 @@
             window.dispatchEvent(new Event('refresh-timeline'));
             return;
         }
-        if (!$('matter').value && key !== 'demo') {
+        if (!$('matter').value && !['demo','showcase'].includes(key)) {
             $('featureView').replaceChildren(node('p', 'Select a matter or create a fictional demo first.'));
             return;
         }
