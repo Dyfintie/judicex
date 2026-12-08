@@ -4,7 +4,7 @@ Open the matter dashboard and choose **Open matter review tools**, or visit `/ma
 
 ## Rehearsal
 
-1. In **Demo mode**, create a fictional matter. Each click creates a separate labeled matter; existing matters are not modified.
+1. In **Northstar showcase**, create a fictional matter. Each click creates a separate labeled matter; existing matters are not modified.
 2. In **Timeline**, review extracted dates and save an event. Edit or delete it and open its source.
 3. In **Evidence map**, inspect the conflicting payment statements. Add a claim, choose its relationship and document, and paste an exact quote. Missing evidence needs no source.
 4. In **Citation explorer**, open the fictional guidance (explicitly not legal authority) or an imported source, select a draft, quote a passage and explain its relevance.

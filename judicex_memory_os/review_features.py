@@ -704,7 +704,7 @@ def register_features(bp, store_factory):
             store.commit()
             matter_id = "demo:" + str(uuid4())
             store.create_matter(
-                "Northstar unpaid invoice",
+                "Fictional · Northstar unpaid invoice",
                 client_name="Fictional Northstar Studio",
                 summary="Fictional invoice dispute for team rehearsal. No real client data.",
                 matter_id=matter_id,

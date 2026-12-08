@@ -16,8 +16,8 @@ with sync_playwright() as p:
     page.goto(
         os.environ.get("JUDICEX_REVIEW_URL", "http://127.0.0.1:5054") + "/matter-review"
     )
-    page.get_by_role("button", name="Demo mode", exact=True).click()
-    page.get_by_role("button", name="Create fictional demo matter").click()
+    page.get_by_role("button", name="Northstar showcase", exact=True).click()
+    page.get_by_role("button", name="Create Northstar showcase").click()
     page.wait_for_function(
         "document.querySelector('#matter').value.startsWith('demo:')"
     )
@@ -48,7 +48,7 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Approve and save", exact=True).click()
     page.get_by_role("button", name="Copy approved message").wait_for()
     page.get_by_role("button", name="Draft review", exact=True).click()
-    page.get_by_role("button", name="Edit DEMO payment reminder").click()
+    page.get_by_role("button", name="Edit Payment reminder").click()
     page.wait_for_function("document.querySelector('[name=content]').value.length > 0")
     page.locator("form").filter(has=page.locator("[name=draft_id]")).locator(
         "[name=reviewer]"

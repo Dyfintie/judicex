@@ -19,22 +19,22 @@ def populate_showcase(store, matter_id, invoice, email):
     store.conn.execute(
         "UPDATE matters SET title=?,summary=? WHERE id=?",
         (
-            "DEMO · Mira Sen / Northstar invoice dispute",
+            "Fictional · Mira Sen / Northstar invoice dispute",
             "Fictional showcase: EUR 2400 invoice, disputed EUR 1200 part-payment, missing bank receipt. Reviewing lawyer: Mira Sen.",
             matter_id,
         ),
     )
     revision = store.add_matter_document(
         matter_id,
-        title="DEMO invoice 1042 · corrected version",
+        title="Invoice 1042 · corrected version",
         kind="invoice",
-        content="FICTIONAL DEMO ONLY. Invoice 1042 issued on 2026-11-01. Northstar Studio billed Example Retail EUR 2200. Payment due on 2026-12-08. Amount corrected after a EUR 200 service credit. Payment status remains under review.",
+        content="FICTIONAL SHOWCASE DATA. Invoice 1042 issued on 2026-11-01. Northstar Studio billed Example Retail EUR 2200. Payment due on 2026-12-08. Amount corrected after a EUR 200 service credit. Payment status remains under review.",
     )["document"]
     store.add_matter_document(
         matter_id,
-        title="DEMO service agreement",
+        title="Northstar service agreement",
         kind="contract",
-        content="FICTIONAL DEMO ONLY. Northstar Studio and Example Retail agreed to a design project on 2026-10-01. Fee EUR 2400. Delivery scheduled for 2026-10-28. Invoice discrepancies must be checked against the agreed scope. This is a fictional contract.",
+        content="FICTIONAL SHOWCASE DATA. Northstar Studio and Example Retail agreed to a design project on 2026-10-01. Fee EUR 2400. Delivery scheduled for 2026-10-28. Invoice discrepancies must be checked against the agreed scope. This is a fictional contract.",
     )
     for date, title, doc in [
         ("2026-11-01", "Invoice issued", invoice["id"]),
@@ -72,7 +72,7 @@ def populate_showcase(store, matter_id, invoice, email):
             status="pending",
         ),
     )
-    approved_text = "Dear Example Retail,\nPlease provide the bank receipt for your claimed EUR 1200 payment against invoice 1042.\nWe are reviewing the corrected invoice before stating the remaining balance.\nFictional approved demo message only."
+    approved_text = "Dear Example Retail,\nPlease provide the bank receipt for your claimed EUR 1200 payment against invoice 1042.\nWe are reviewing the corrected invoice before stating the remaining balance.\nFictional showcase message for rehearsal only."
     save(
         store,
         matter_id,
@@ -98,7 +98,7 @@ def populate_showcase(store, matter_id, invoice, email):
             quote="A payment reminder should identify the invoice and request evidence of any disputed payment.",
             rationale="Demonstrates source linking only; not legal authority.",
             draft_id=draft["id"],
-            source_title="DEMO · Fictional payment guidance (not legal authority)",
+            source_title="Fictional payment guidance (not legal authority)",
             source_ref="demo://fictional-payment-guidance",
         ),
     )

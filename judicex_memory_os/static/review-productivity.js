@@ -265,7 +265,7 @@
             const d = await api('/api/matter-review/' + encodeURIComponent(mid) + '/profile');
             if (v !== version) return;
             badge.hidden = !d.profile;
-        badge.textContent = d.profile ? 'FICTIONAL SHOWCASE · ' + d.profile.name + ' · ' + d.profile.firm : '';
+            badge.textContent = d.profile ? 'FICTIONAL SHOWCASE · ' + d.profile.name + ' · ' + d.profile.firm : '';
         } catch (e) {
             badge.hidden = true;
         }
