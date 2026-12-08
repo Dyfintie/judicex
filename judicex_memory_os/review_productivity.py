@@ -142,3 +142,18 @@ def register_productivity(bp, store_factory):
         with store_factory() as store:
             if mid: matter(store,mid)
             return jsonify(items=inbox_items(store,mid))
+
+    @bp.get('/workspace-home')
+    def workspace_home():
+        return render_template('workspace-home.html')
+
+    @bp.get('/api/workspace-home')
+    def workspace_home_data():
+        with store_factory() as store:
+            matters=[dict(r) for r in store.conn.execute('SELECT id,title,client_name,summary FROM matters ORDER BY updated_at DESC')]
+            pending=inbox_items(store)
+            drafts=[dict(r) for r in store.conn.execute('SELECT id,matter_id,title,created_at FROM generated_artifacts WHERE matter_id IS NOT NULL ORDER BY created_at DESC LIMIT 50')]
+            for draft in drafts:
+                decisions=[r for r in records(store,draft['matter_id'],'revision') if r.get('draft_id')==draft['id']]
+                draft['review_status']='approved' if any(r['status']=='approved' for r in decisions) else 'pending' if any(r['status']=='pending' for r in decisions) else 'not reviewed'
+            return jsonify(matters=matters,pending=pending,drafts=drafts)
