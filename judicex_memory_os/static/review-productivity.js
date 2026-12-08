@@ -20,6 +20,7 @@
         panel.append(columns);
         const draftLabel = node('label', 'Draft'),
             draftSelect = document.createElement('select');
+        draftSelect.setAttribute("aria-label", "Draft");
         draftLabel.append(draftSelect);
         left.append(draftLabel);
         const text = node('pre', 'Select a draft to begin.');
@@ -28,6 +29,7 @@
         for (const d of drafts.drafts) draftSelect.add(new Option(d.title, d.id));
         const sourceLabel = node('label', 'Source document'),
             sourceSelect = document.createElement('select');
+        sourceSelect.setAttribute("aria-label", "Source document");
         sourceLabel.append(sourceSelect);
         right.append(sourceLabel);
         sourceSelect.add(new Option('Choose document', ''));
