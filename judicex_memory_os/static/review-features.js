@@ -17,6 +17,9 @@
         });
         const d = await r.json();
         if (!r.ok) throw Error(d.error || 'Request failed');
+        if ((body || method === 'DELETE') && path.includes('/notebook')) {
+            window.dispatchEvent(new Event('review-saved'));
+        }
         return d;
     };
     const url = path => '/api/matter-review/' + encodeURIComponent($('matter').value) + '/' + path;

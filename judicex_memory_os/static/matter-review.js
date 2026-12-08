@@ -16,6 +16,9 @@
         });
         const body = await response.json();
         if (!response.ok) throw Error(body.error || 'Request failed');
+        if (options.method && options.method !== 'GET' && url.includes('/timeline')) {
+            window.dispatchEvent(new Event('review-saved'));
+        }
         return body;
     }
     const endpoint = () => '/api/matter-review/' + encodeURIComponent(el('matter').value) + '/timeline';
