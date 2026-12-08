@@ -1,6 +1,10 @@
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from zipfile import ZipFile
+
+from judicex_memory_os.store import LegalMemoryStore
 from judicex_memory_os.web_app import create_app
 
 
@@ -18,6 +22,27 @@ class ProductivityTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_restore_legacy_backup_initializes_review_tables(self):
+        legacy = self.path.with_name("legacy.db")
+        with LegalMemoryStore(legacy) as store:
+            store.conn.executescript("""
+                DROP TABLE review_undo;
+                DROP TABLE matter_review_records;
+                DROP TABLE matter_events;
+            """)
+        backup = io.BytesIO()
+        with ZipFile(backup, "w") as archive:
+            archive.write(legacy, "memory.db")
+            archive.writestr("judicex_backup.json", "{}")
+        backup.seek(0)
+        response = self.client.post("/api/restore", data={"file": (backup, "legacy.zip")})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self.client.get("/api/review-undo").json, {"items": []})
+        demo = self.client.post("/api/matter-review/demo", json={"fictional": True, "showcase": True})
+        self.assertEqual(demo.status_code, 200)
+        timeline = self.client.get(f"/api/matter-review/{demo.json['matter_id']}/timeline")
+        self.assertEqual(len(timeline.json["events"]), 3)
 
     def test_showcase_inbox_resume_export(self):
         profile = self.client.get(self.base + "profile").json["profile"]

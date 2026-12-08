@@ -75,11 +75,11 @@ flowchart TB
 - [#34: Add accessible workspace animations and interaction feedback](https://github.com/Dyfintie/judicex/pull/34) — merged
 - [#35: Smooth workspace transitions using Animate UI motion guidance](https://github.com/Dyfintie/judicex/pull/35) — merged
 - [#36: Remove chat heading background while preserving Judicex text](https://github.com/Dyfintie/judicex/pull/36) — merged
-- [#47: Remove chat composer outline and outer border](https://github.com/Dyfintie/judicex/pull/47) — open
-- [#58: Design: editorial case-file layout for matter review](https://github.com/Dyfintie/judicex/pull/58) — open
-- [#59: Fix: theme-aware chat border without nested focus outlines](https://github.com/Dyfintie/judicex/pull/59) — open
-- [#60: Fix: subtle theme-aware hover for sidebar wordmark](https://github.com/Dyfintie/judicex/pull/60) — open
-- [#61: Add sidebar matter review access and match workspace theme](https://github.com/Dyfintie/judicex/pull/61) — open
+- [#47: Remove chat composer outline and outer border](https://github.com/Dyfintie/judicex/pull/47) — merged
+- [#58: Design: editorial case-file layout for matter review](https://github.com/Dyfintie/judicex/pull/58) — merged
+- [#59: Fix: theme-aware chat border without nested focus outlines](https://github.com/Dyfintie/judicex/pull/59) — merged
+- [#60: Fix: subtle theme-aware hover for sidebar wordmark](https://github.com/Dyfintie/judicex/pull/60) — merged
+- [#61: Add sidebar matter review access and match workspace theme](https://github.com/Dyfintie/judicex/pull/61) — merged
 
 ### Chat architecture & reliability
 
@@ -90,36 +90,36 @@ flowchart TB
 - [#40: Invalidate chat caches across edits, deletion, logout, and tabs](https://github.com/Dyfintie/judicex/pull/40) — merged
 - [#41: Add provider-aware OpenAI prompt-cache hints and usage capture](https://github.com/Dyfintie/judicex/pull/41) — merged
 - [#42: Verify chat caching and harden session retry and logout races](https://github.com/Dyfintie/judicex/pull/42) — merged
-- [#70: Recover chat drafts and matter review context](https://github.com/Dyfintie/judicex/pull/70) — open
+- [#70: Recover chat drafts and matter review context](https://github.com/Dyfintie/judicex/pull/70) — merged
 
 ### Matter review & evidence
 
-- [#48: Add editable source-linked matter timeline](https://github.com/Dyfintie/judicex/pull/48) — open
-- [#49: Add source-linked claim and evidence map](https://github.com/Dyfintie/judicex/pull/49) — open
-- [#50: Add legal citation explorer with source passages and draft rationale](https://github.com/Dyfintie/judicex/pull/50) — open
-- [#51: Add draft revision comparison and recorded review decisions](https://github.com/Dyfintie/judicex/pull/51) — open
-- [#52: Add matter change brief with reviewed snapshots](https://github.com/Dyfintie/judicex/pull/52) — open
-- [#53: Add deadline candidate review and explicit lawyer confirmation](https://github.com/Dyfintie/judicex/pull/53) — open
-- [#54: Add reviewed client follow-up checklist builder](https://github.com/Dyfintie/judicex/pull/54) — open
-- [#55: Add actionable matter health and review checks](https://github.com/Dyfintie/judicex/pull/55) — open
-- [#56: Add voice-note transcription review and timestamped evidence](https://github.com/Dyfintie/judicex/pull/56) — open
-- [#64: Add split-screen draft and evidence reading](https://github.com/Dyfintie/judicex/pull/64) — open
-- [#67: Compare document versions with highlighted text changes](https://github.com/Dyfintie/judicex/pull/67) — open
+- [#48: Add editable source-linked matter timeline](https://github.com/Dyfintie/judicex/pull/48) — merged
+- [#49: Add source-linked claim and evidence map](https://github.com/Dyfintie/judicex/pull/49) — merged
+- [#50: Add legal citation explorer with source passages and draft rationale](https://github.com/Dyfintie/judicex/pull/50) — merged
+- [#51: Add draft revision comparison and recorded review decisions](https://github.com/Dyfintie/judicex/pull/51) — merged
+- [#52: Add matter change brief with reviewed snapshots](https://github.com/Dyfintie/judicex/pull/52) — merged
+- [#53: Add deadline candidate review and explicit lawyer confirmation](https://github.com/Dyfintie/judicex/pull/53) — merged
+- [#54: Add reviewed client follow-up checklist builder](https://github.com/Dyfintie/judicex/pull/54) — merged
+- [#55: Add actionable matter health and review checks](https://github.com/Dyfintie/judicex/pull/55) — merged
+- [#56: Add voice-note transcription review and timestamped evidence](https://github.com/Dyfintie/judicex/pull/56) — merged
+- [#64: Add split-screen draft and evidence reading](https://github.com/Dyfintie/judicex/pull/64) — merged
+- [#67: Compare document versions with highlighted text changes](https://github.com/Dyfintie/judicex/pull/67) — merged
 
 ### Productivity & navigation
 
-- [#63: Add a keyboard command palette for workspace navigation](https://github.com/Dyfintie/judicex/pull/63) — open
-- [#65: Add persistent conflict-aware review undo](https://github.com/Dyfintie/judicex/pull/65) — open
-- [#66: Add source-linked matter notebooks](https://github.com/Dyfintie/judicex/pull/66) — open
-- [#68: Bring pending reviews into a matter-aware inbox](https://github.com/Dyfintie/judicex/pull/68) — open
-- [#69: Add a resume-work home screen](https://github.com/Dyfintie/judicex/pull/69) — open
-- [#71: Add a printable case brief with PDF save flow](https://github.com/Dyfintie/judicex/pull/71) — open
+- [#63: Add a keyboard command palette for workspace navigation](https://github.com/Dyfintie/judicex/pull/63) — merged
+- [#65: Add persistent conflict-aware review undo](https://github.com/Dyfintie/judicex/pull/65) — merged
+- [#66: Add source-linked matter notebooks](https://github.com/Dyfintie/judicex/pull/66) — merged
+- [#68: Bring pending reviews into a matter-aware inbox](https://github.com/Dyfintie/judicex/pull/68) — merged
+- [#69: Add a resume-work home screen](https://github.com/Dyfintie/judicex/pull/69) — merged
+- [#71: Add a printable case brief with PDF save flow](https://github.com/Dyfintie/judicex/pull/71) — merged
 
 ### Demo, showcase & rehearsal
 
-- [#57: Add fictional demo mode for the matter review workflow](https://github.com/Dyfintie/judicex/pull/57) — open
-- [#72: Populate a fictional Mira Sen showcase profile](https://github.com/Dyfintie/judicex/pull/72) — open
-- [#73: Add guided presentation mode and validate productivity showcase](https://github.com/Dyfintie/judicex/pull/73) — open
+- [#57: Add fictional demo mode for the matter review workflow](https://github.com/Dyfintie/judicex/pull/57) — merged
+- [#72: Populate a fictional Mira Sen showcase profile](https://github.com/Dyfintie/judicex/pull/72) — merged
+- [#73: Add guided presentation mode and validate productivity showcase](https://github.com/Dyfintie/judicex/pull/73) — merged
 
 ### Closed experiments
 

@@ -9,24 +9,6 @@ from .review_productivity import journal, row_snapshot, register_productivity
 
 
 def register_matter_review(app, store_factory):
-    with store_factory() as store:
-        store.conn.execute("""CREATE TABLE IF NOT EXISTS matter_events (
-            id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
-            event_date TEXT NOT NULL, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
-            document_id TEXT REFERENCES matter_documents(id) ON DELETE SET NULL,
-            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
-        store.conn.execute(
-            "CREATE INDEX IF NOT EXISTS matter_events_order ON matter_events(matter_id, event_date, id)"
-        )
-        store.conn.execute(
-            """CREATE TABLE IF NOT EXISTS matter_review_records (
-            id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
-            kind TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
-        )
-        store.conn.execute(
-            "CREATE INDEX IF NOT EXISTS review_records_matter ON matter_review_records(matter_id,kind)"
-        )
-        store.commit()
     bp = Blueprint("matter_review", __name__)
 
     @bp.get("/matter-review")

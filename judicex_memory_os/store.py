@@ -510,6 +510,28 @@ class LegalMemoryStore:
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_generated_artifacts_session ON generated_artifacts(session_id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_generated_artifacts_matter ON generated_artifacts(matter_id)")
         self.conn.execute("CREATE INDEX IF NOT EXISTS idx_generated_artifacts_created ON generated_artifacts(created_at)")
+        self.conn.execute("""CREATE TABLE IF NOT EXISTS matter_events (
+            id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+            event_date TEXT NOT NULL, title TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+            document_id TEXT REFERENCES matter_documents(id) ON DELETE SET NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL)""")
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS matter_events_order ON matter_events(matter_id, event_date, id)"
+        )
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS matter_review_records (
+            id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL)"""
+        )
+        self.conn.execute(
+            "CREATE INDEX IF NOT EXISTS review_records_matter ON matter_review_records(matter_id,kind)"
+        )
+        self.conn.execute(
+            """CREATE TABLE IF NOT EXISTS review_undo (
+          id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+          table_name TEXT NOT NULL, entity_id TEXT NOT NULL, before_json TEXT NOT NULL,
+          after_json TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, consumed INTEGER NOT NULL)"""
+        )
         self._ensure_fts()
         self.conn.commit()
 

@@ -95,15 +95,6 @@ def inbox_items(store, matter_id=None):
 
 
 def register_productivity(bp, store_factory):
-    with store_factory() as store:
-        store.conn.execute(
-            """CREATE TABLE IF NOT EXISTS review_undo (
-          id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
-          table_name TEXT NOT NULL, entity_id TEXT NOT NULL, before_json TEXT NOT NULL,
-          after_json TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, consumed INTEGER NOT NULL)"""
-        )
-        store.commit()
-
     @bp.get("/api/review-undo")
     def undo_list():
         with store_factory() as store:

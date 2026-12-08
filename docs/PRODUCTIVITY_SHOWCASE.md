@@ -27,7 +27,7 @@ Use the installed Python environment for this checkout:
 python -c "from judicex_memory_os.web_app import create_app; create_app(db_path='review-demo.db').run(port=5054)"
 ```
 
-Then open `http://127.0.0.1:5054/workspace-home`. The showcase data is created only when requested, and is saved in the selected local database. The review preview checkout is `/home/legion/Projects/judicex-review` on the current development machine.
+Then open `http://127.0.0.1:5054/workspace-home`. The showcase data is created only when requested, and is saved in the selected local database.
 
 ## Validation
 
