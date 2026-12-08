@@ -67,6 +67,11 @@
     const tabs = {};
     const show = async key => {
         active = key;
+        const locationState = new URL(location.href);
+        locationState.searchParams.set('tab', key);
+        if ($('matter').value) locationState.searchParams.set('matter', $('matter').value);
+        history.replaceState(null, '', locationState);
+
         window.dispatchEvent(new CustomEvent("review-tab", {detail:key}));
         const v = ++version;
         $('status').textContent = '';
