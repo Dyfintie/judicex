@@ -76,6 +76,6 @@ body #questionInput:focus-visible {
   background: transparent !important;
 }
 body.has-messages .composer-wrap {
-  border-top: 0;
-  background: var(--theme-page);
+  border-top: 0 !important;
+  background: var(--theme-page) !important;
 }
