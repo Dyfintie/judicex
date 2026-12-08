@@ -59,10 +59,10 @@ body:is([data-theme=dracula], [data-theme=business]) { color-scheme:dark; }
 .theme-options { min-inline-size:0; }
 @media (max-width:480px) { .theme-options { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; } .theme-option-content { padding:10px; } .theme-swatches { gap:2px; } .theme-swatches span { width:16px; height:16px; flex-shrink:0; } }
 
-/* The chat composer is one surface, without nested borders or focus rings. */
+/* One theme-colored outer border; no nested input borders or focus rings. */
 body #chatForm,
 body #chatForm:focus-within {
-  border: 0;
+  border: 1px solid var(--theme-line);
   outline: none;
   box-shadow: none;
   background: var(--theme-sidebar);
