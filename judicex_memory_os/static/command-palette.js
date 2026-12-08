@@ -59,7 +59,7 @@
                 ['timeline', 'Timeline'],
                 ['drafts', 'Draft review'],
                 ['evidence', 'Evidence map'],
-                ['demo', 'Demo mode'],
+                ['demo', 'Northstar showcase'],
                 ['inbox', 'Review inbox'],
                 ['notebook', 'Matter notebook']
             ]

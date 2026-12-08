@@ -200,6 +200,7 @@ if (els.draftAsOfDate) {
 }
 
 const CHAT_SESSION_KEY = "judicex.activeChatSession";
+const CHAT_DRAFT_PREFIX = "judicex.unsent.";
 const viewConfig = {
   chat: {
     path: "/chat",
@@ -636,8 +637,9 @@ async function deleteChatSession(sessionId) {
   if (!sessionId || state.sendingChat || pendingChatTurn) return;
   const payload = await api(`/api/chat-sessions/${encodeURIComponent(sessionId)}`, {method: "DELETE"});
   state.chatSessions = visibleChatSessions(payload.sessions);
-  try { localStorage.removeItem("judicex.unsent." + sessionId); } catch (_) {}
+  clearChatDraft(sessionId);
   if (state.activeChatSessionId === sessionId) {
+    clearChatDraft(state.activeChatSessionId);
     state.activeChatSessionId = "";
     recoverChatDraft("");
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
@@ -3535,10 +3537,11 @@ if (els.newChatBtn) {
     ++chatLoadVersion;
     loadingChat = false;
     updateChatSendButton();
-    if (state.activeChatSessionId || els.messageList.children.length) {
-      els.questionInput.value = "";
-      resetQuestionInputHeight();
-    }
+    els.questionInput.value = "";
+    resetQuestionInputHeight();
+    clearChatDraft(state.activeChatSessionId);
+    clearChatDraft("new");
+    recoveredDraftKey = chatDraftKey("new");
     state.activeChatSessionId = "";
     recoverChatDraft("");
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
@@ -4324,11 +4327,17 @@ function clearWorkspaceRecovery() {
 }
 
 function recoverChatDraft(sessionId) {
-  const key = 'judicex.unsent.' + (sessionId || 'new');
+  const key = chatDraftKey(sessionId);
   if (key === recoveredDraftKey) return;
   recoveredDraftKey = key;
   try { els.questionInput.value = localStorage.getItem(key) || ''; } catch (_) {}
   resetQuestionInputHeight();
+}
+function chatDraftKey(sessionId) {
+  return CHAT_DRAFT_PREFIX + (sessionId || 'new');
+}
+function clearChatDraft(sessionId) {
+  try { localStorage.removeItem(chatDraftKey(sessionId)); } catch (_) {}
 }
 function clearRecoveredDraft() {
   try { localStorage.removeItem(recoveredDraftKey); } catch (_) {}

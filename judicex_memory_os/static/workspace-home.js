@@ -9,6 +9,10 @@
         a.href = '/matter-review?matter=' + encodeURIComponent(mid) + '&tab=' + tab;
         return a;
     };
+    const formatRecentDate = value => {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? 'recently' : date.toLocaleString();
+    };
     try {
         const r = await fetch('/api/workspace-home');
         if (!r.ok) throw Error('Unable to load workspace.');
@@ -23,7 +27,7 @@
             const m = d.matters.find(m => m.id === visit.id);
             if (!m) continue;
             const row = node('article', '');
-            row.append(link(m.title, m.id, visit.tab || 'timeline'), node('p', 'Last opened ' + new Date(visit.at).toLocaleString()));
+            row.append(link(m.title, m.id, visit.tab || 'timeline'), node('p', 'Last opened ' + formatRecentDate(visit.at)));
             document.getElementById('recent').append(row);
             count++;
         }
@@ -33,7 +37,7 @@
             row.append(link(m.title, m.id), node('p', m.client_name + ' · ' + m.summary));
             document.getElementById('homeMatters').append(row);
         }
-        if (!d.matters.length) document.getElementById('homeMatters').append(node('p', 'No matters yet. Use Demo mode or create a matter from the sidebar.'));
+        if (!d.matters.length) document.getElementById('homeMatters').append(node('p', 'No matters yet. Open the Northstar showcase or create a matter from the sidebar.'));
         for (const item of d.pending.slice(0, 20)) {
             const row = node('article', '');
             row.append(link(item.kind + ' · ' + item.matter_title, item.matter_id, item.tab), node('p', item.text));
