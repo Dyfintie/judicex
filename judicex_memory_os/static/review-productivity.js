@@ -79,3 +79,10 @@
   filter.onchange=()=>load().catch(e=>window.ReviewUI.$('status').textContent=e.message);await load();
  });
 })();
+(() => {
+ const {node,tab}=window.ReviewUI;
+ tab('export','Export brief',async panel=>{
+  panel.append(node('h2','Export case brief'),node('p','Create a print-ready snapshot of the chronology, evidence, citations, unresolved reviews, and approved drafts.'));
+  const link=node('a','Open brief · print or save PDF');link.href='/matter-review/'+encodeURIComponent(window.ReviewUI.$('matter').value)+'/brief';link.target='_blank';link.rel='noopener';panel.append(link);
+ });
+})();

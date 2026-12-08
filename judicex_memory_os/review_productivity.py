@@ -157,3 +157,14 @@ def register_productivity(bp, store_factory):
                 decisions=[r for r in records(store,draft['matter_id'],'revision') if r.get('draft_id')==draft['id']]
                 draft['review_status']='approved' if any(r['status']=='approved' for r in decisions) else 'pending' if any(r['status']=='pending' for r in decisions) else 'not reviewed'
             return jsonify(matters=matters,pending=pending,drafts=drafts)
+
+    @bp.get('/matter-review/<matter_id>/brief')
+    def case_brief(matter_id):
+        with store_factory() as store:
+            matter(store,matter_id)
+            events=[dict(r) for r in store.conn.execute('SELECT * FROM matter_events WHERE matter_id=? ORDER BY event_date,id',(matter_id,))]
+            documents=[dict(r) for r in store.conn.execute('SELECT id,title FROM matter_documents WHERE matter_id=?',(matter_id,))]
+            approved=[r for r in records(store,matter_id,'revision') if r['status']=='approved']
+            return render_template('case-brief.html',matter=store.get_matter(matter_id),events=events,
+                documents=documents,evidence=records(store,matter_id,'evidence'),citations=records(store,matter_id,'citation'),
+                issues=inbox_items(store,matter_id),approved=approved,exported_at=now())
