@@ -5,6 +5,7 @@ from uuid import uuid4
 from flask import Blueprint, jsonify, render_template, request
 from werkzeug.exceptions import BadRequest, NotFound
 import json
+from .review_productivity import journal, row_snapshot, register_productivity
 
 
 def register_matter_review(app, store_factory):
@@ -49,11 +50,13 @@ def register_matter_review(app, store_factory):
                 ).fetchone()
             ):
                 return jsonify(error="Event not found."), 404
+            before = row_snapshot(store, "matter_events", event_id) if event_id else None
             if request.method == "DELETE":
                 store.conn.execute(
                     "DELETE FROM matter_events WHERE id=? AND matter_id=?",
                     (event_id, matter_id),
                 )
+                journal(store, matter_id, "matter_events", event_id, before, "Delete timeline event")
                 store.commit()
                 return jsonify(status="deleted")
             if request.method in {"POST", "PATCH"}:
@@ -112,6 +115,7 @@ def register_matter_review(app, store_factory):
                             now,
                         ),
                     )
+                journal(store, matter_id, "matter_events", event_id, before, "Edit timeline event" if before else "Add timeline event")
                 store.commit()
             events = [
                 dict(row)
@@ -158,4 +162,5 @@ def register_matter_review(app, store_factory):
     from .review_features import register_features
 
     register_features(bp, store_factory)
+    register_productivity(bp, store_factory)
     app.register_blueprint(bp)

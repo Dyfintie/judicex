@@ -1,0 +1,61 @@
+"""Local workspace productivity tools; operations remain matter-scoped."""
+import json
+from uuid import uuid4
+from flask import jsonify, request, render_template
+from werkzeug.exceptions import BadRequest, Conflict, NotFound
+from .review_features import matter, source, field, payload, records, record, now
+
+
+def row_snapshot(store, table, key):
+    row = store.conn.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
+    return dict(row) if row else None
+
+
+def journal(store, matter_id, table, key, before, label):
+    after = row_snapshot(store, table, key)
+    if before == after:
+        return
+    store.conn.execute("INSERT INTO review_undo VALUES (?,?,?,?,?,?,?,?,0)",
+        (str(uuid4()), matter_id, table, key, json.dumps(before, sort_keys=True),
+         json.dumps(after, sort_keys=True), label, now()))
+
+
+def register_productivity(bp, store_factory):
+    with store_factory() as store:
+        store.conn.execute('''CREATE TABLE IF NOT EXISTS review_undo (
+          id TEXT PRIMARY KEY, matter_id TEXT NOT NULL REFERENCES matters(id) ON DELETE CASCADE,
+          table_name TEXT NOT NULL, entity_id TEXT NOT NULL, before_json TEXT NOT NULL,
+          after_json TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL, consumed INTEGER NOT NULL)''')
+        store.commit()
+
+    @bp.get('/api/review-undo')
+    def undo_list():
+        with store_factory() as store:
+            rows = store.conn.execute('SELECT id,matter_id,label,created_at FROM review_undo WHERE consumed=0 ORDER BY created_at DESC LIMIT 20').fetchall()
+            return jsonify(items=[dict(r) for r in rows])
+
+    @bp.post('/api/review-undo/<undo_id>')
+    def undo(undo_id):
+        with store_factory() as store:
+            store.conn.execute('BEGIN IMMEDIATE')
+            action = store.conn.execute('SELECT * FROM review_undo WHERE id=? AND consumed=0',(undo_id,)).fetchone()
+            if not action: raise NotFound('Undo action not available.')
+            matter(store, action['matter_id'])
+            table = action['table_name']
+            if table not in {'matter_events','matter_review_records'}: raise BadRequest('Unsupported undo action.')
+            before, after = json.loads(action['before_json']), json.loads(action['after_json'])
+            current = row_snapshot(store, table, action['entity_id'])
+            if current != after: raise Conflict('This item changed again. Undo the newer action first, or review the current item.')
+            if before and table == 'matter_events' and before.get('document_id'):
+                source(store, action['matter_id'], before['document_id'])
+            if before:
+                columns = list(before)
+                store.conn.execute(f"INSERT OR REPLACE INTO {table} ({','.join(columns)}) VALUES ({','.join('?' for _ in columns)})",tuple(before[c] for c in columns))
+            else:
+                store.conn.execute(f'DELETE FROM {table} WHERE id=? AND matter_id=?',(action['entity_id'], action['matter_id']))
+            store.conn.execute('UPDATE review_undo SET consumed=1 WHERE id=?',(undo_id,))
+            store.commit()
+            return jsonify(status='restored',matter_id=action['matter_id'])
+
+    @bp.errorhandler(Conflict)
+    def conflict(error): return jsonify(error=error.description),409
