@@ -1,0 +1,8 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Resume work · Judicex</title>
+{% for theme in ['cupcake','retro','dracula','nord','business','winter'] %}<link rel="stylesheet" href="{{ url_for('static',filename='vendor/daisyui/'+theme+'.css') }}">{% endfor %}
+<link rel="stylesheet" href="/static/themes.css"><link rel="stylesheet" href="/static/review-design.css"><link rel="stylesheet" href="/static/productivity.css"></head>
+<body><script>try{document.body.dataset.theme=localStorage.getItem('judicex.theme')||'classic'}catch(e){document.body.dataset.theme='classic'}</script>
+<main><header class="review-header"><a class="brand" href="/">Judicex<span> / Chat</span></a><a href="/settings">Settings</a></header>
+<section class="review-title"><div><p class="eyebrow">Your local workspace</p><h1>Resume your work</h1></div><a href="/matter-review?tab=showcase">Open demo workspace</a></section>
+<p id="homeStatus" role="status"></p><section id="recent"><h2>Recently opened</h2></section><div class="reader-columns"><section id="homeMatters"><h2>Matters</h2></section><section id="homeInbox"><h2>Pending reviews</h2></section></div><section id="homeDrafts"><h2>Drafts to finish</h2></section></main>
+<script src="/static/workspace-home.js"></script><script src="/static/command-palette.js"></script><script src="/static/workspace-undo.js"></script></body></html>

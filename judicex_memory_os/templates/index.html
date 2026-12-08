@@ -301,7 +301,7 @@
       }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='workspace-motion.css', v='2') }}">
-  </head>
+  <link rel="stylesheet" href="/static/productivity.css"></head>
   <body class="min-h-screen bg-page text-ink antialiased" data-theme="classic">
     <div id="app"
          data-default-model="{{ default_model }}"
@@ -316,7 +316,7 @@
 
       <aside id="sidebar" class="sidebar fixed inset-y-0 left-0 z-30 flex -translate-x-full flex-col border-r border-line md:translate-x-0">
         <div class="flex h-14 items-center justify-between px-3">
-          <a href="/" class="flex min-w-0 items-center rounded-md px-2 py-1 hover:bg-hover">
+          <a href="/" class="sidebar-brand flex min-w-0 items-center rounded-md px-2 py-1">
             <span class="truncate font-serif text-2xl font-light text-ink">Judicex</span>
           </a>
           <button id="sidebarCloseDesktop" class="hidden h-8 w-8 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink md:flex" type="button" title="Close sidebar" aria-label="Close sidebar">
@@ -337,6 +337,11 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14M5 12h14"/></svg>
             <span>New matter</span>
           </button>
+
+          <a id="matterReviewLink" href="/matter-review" class="nav-row flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm text-gray-700">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3H5v18h14V3h-4M9 3v4h6V3zM8 12h8M8 16h5"/></svg>
+            <span>Matter review</span>
+          </a>
 
           <form id="newMatterForm" class="mt-2 hidden space-y-2 rounded-md border border-line bg-white p-2">
             <input name="title" required class="h-8 w-full rounded-md border border-line px-2 text-sm outline-none focus:border-ink" placeholder="Matter title">
@@ -360,6 +365,8 @@
         <button id="refreshState" class="hidden" type="button">Refresh</button>
 
         <nav id="primaryNav" class="border-t border-line p-2">
+          <a href="/workspace-home" class="nav-row flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm text-gray-700">Resume work</a>
+          <a href="/matter-review?tab=showcase" class="nav-row flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm text-gray-700">Demo showcase</a>
           {% if intake_enabled %}
           <a href="/intake" id="videoIntakeLink" class="nav-row flex h-9 w-full items-center gap-3 rounded-md px-2.5 text-sm text-gray-700">Video intake demo</a>
           {% endif %}
@@ -772,5 +779,5 @@
 
     <script src="{{ url_for('static', filename='workspace-motion.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='app.js', v='chat-cache-1') }}"></script>
-  </body>
+  <script src="/static/command-palette.js"></script><script src="/static/workspace-undo.js"></script></body>
 </html>
