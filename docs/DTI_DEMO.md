@@ -178,14 +178,17 @@ Use **Open matter documents** to see the saved draft and original upload togethe
 3. Share both due dates. Let the audience see the conflict clear the suggested value. Open the invoice, confirm the date, end the call, and save under the matter.
 4. Return to the deck and show how the team will measure time to a reviewed draft, field accuracy, and lawyer corrections.
 
-Run the checks from the repository root with the demo's virtual environment activated. The Firefox rehearsal uses the invoice scenario, a disposable local database, and simulated camera and microphone devices.
+Run the checks from the repository root with the demo's virtual environment activated. The Firefox rehearsal uses a disposable local database and simulated camera and microphone devices. It defaults to the invoice scenario; select the farm-boundary scenario with the land profile.
 
 ```bash
 pip install -e '.[test]'
 python -m unittest discover -s tests
 python -m playwright install firefox
 python -m scripts.rehearse_intake
+python -m scripts.rehearse_intake --profile land
 ```
+
+The land profile checks the six farm intake fields, competing Gat numbers 24 and 42, the lawyer's Check/Undo controls, attachment access, reconnecting with the same invitation, and saved draft recovery using typed statements. It does not test live speech recognition or Copilot. If WebRTC is unavailable, append `--text-only` to either scenario to check the intake and saved draft without joining or reconnecting video. This is a reduced check, not a full video rehearsal.
 
 With the workflow and transcription extras installed and the Whisper weights cached, also try `python -m scripts.rehearse_intake --langgraph --speech-sample answer.wav`. Use a fictional sample saying “The payment was due on November 30, 2026.” The rehearsal checks the invite and attachment access, media controls, follow-up question, conflict, and final download.
 

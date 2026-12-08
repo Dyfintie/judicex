@@ -60,6 +60,14 @@ Pull the latest `main` with `git switch main` and `git pull --ff-only origin mai
 - **Copilot.** Ask the scripted question and open its file citation. Check that it identifies Gat 42 and leaves the actual boundary unresolved. Record whether you tested with a model configured.
 - **Reconnect and save.** If the video drops, use **Reconnect video** with the same invite and check that the upload and statements are still there. End the call and save the reviewed draft. Open the matter documents to check the upload and saved draft against the six scripted fields, transcript and lawyer's note. **Field size** and **How far the boundary moved** are not in the script, so they stay *Pending* and come last in **Ask next**. To try them, the farmer can add “My field is 2 acres” or “He moved the fence two feet into my field.”
 
+For an automated desktop regression check, install the test extras and Firefox as described in [DTI demo checks](DTI_DEMO.md#rehearse-before-presenting), then run:
+
+```bash
+python -m scripts.rehearse_intake --profile land
+```
+
+The rehearsal uses two isolated Firefox contexts, simulated media and typed statements; it does not replace the live speech, phone or Copilot checks above. If video setup fails, rerun with `--text-only` for an explicitly reduced check that skips video and reconnect.
+
 Use Codex or Antigravity in your checkout to trace a failing step or reproduce an issue. For example, give it this prompt.
 
 > Read `docs/DTI_FARM_BOUNDARY_DEMO.md` and the linked startup instructions. Help me run the review checklist on my checkout. For each issue, record the steps, expected and observed results, and the relevant code. Keep browser and device results separate from automated checks.
