@@ -57,9 +57,14 @@ CURRENCY_CODES = {
     "gbp": "GBP", "£": "GBP", "pound": "GBP", "pounds": "GBP",
 }
 NUMBER = r"\d[\d,]*(?:\.\d{1,2})?"
+# Indian amounts are often spoken in lakhs (100,000) and crores (10,000,000).
+SCALE = r"(?:lakhs?|lacs?|crores?)\b"
+SCALES = {"lakh": 100_000, "lac": 100_000, "crore": 10_000_000}
 AMOUNT = (
-    rf"(?P<amount>(?P<pre>INR|Rs\.?|USD|EUR|GBP|₹|\$|€|£)\s?(?P<n1>{NUMBER})"
-    rf"|(?P<n2>{NUMBER})\s*(?P<post>rupees?|dollars?|euros?|pounds?|INR|USD|EUR|GBP|rs\b\.?))"
+    rf"(?P<amount>(?P<pre>INR|Rs\.?|USD|EUR|GBP|₹|\$|€|£)\s?(?P<n1>{NUMBER})(?:\s*(?P<s1>{SCALE}))?"
+    rf"|(?P<n2>{NUMBER})\s*(?:(?P<s2>{SCALE})\s*)?(?P<post>rupees?|dollars?|euros?|pounds?|INR|USD|EUR|GBP|rs\b\.?)"
+    # "2 lakh" on its own is still rupees.
+    rf"|(?P<n3>{NUMBER})\s*(?P<s3>{SCALE}))"
 )
 # Words just before an amount that mean money already paid or still owed.
 # The invoice total is the original amount, so these go to the lawyer's notes.
@@ -77,6 +82,11 @@ PAYMENT_AFTER = re.compile(
 NAME_WORD = r"[A-Z][A-Za-z'’-]+"
 NOT_NAMES = {"Not", "Just", "Still", "Sorry", "Here", "Fine", "Okay", "Ok", "Calling", "Waiting", "Sure"}
 PARTY_END = r"(?=\s+(?:for|on|and|by|via|in|at|last|about|which|who|but|dated|back|through|over)\b|[.,!?;]|$)"
+# A company name, keeping a legal suffix whose abbreviation dots would otherwise end it.
+COMPANY_SUFFIX = r"(?:Pvt\.?\s*Ltd|Private\s+Limited|Ltd|Limited|LLP|Inc|Co|Corp)\.?"
+# The full stop of an abbreviation such as "Pvt." does not end the sentence.
+ABBREVIATION_DOT = r"(?:(?<=Pvt)|(?<=Ltd)|(?<=Inc)|(?<=Co)|(?<=Corp))\."
+PARTY = rf"(?P<value>[A-Za-z][\w&'’ -]{{1,75}}?(?:\s+{COMPANY_SUFFIX})?){PARTY_END}"
 
 # Field key -> (label, patterns, follow-up question). The save handler only
 # reads the label, so the patterns are free to change between versions.
@@ -86,13 +96,13 @@ FIELDS = {
         re.compile(rf"(?i:\b(?:i\s+am|i'm|i’m|this\s+is))\s+(?P<value>{NAME_WORD}(?:\s+{NAME_WORD}){{0,3}})(?=\s+(?:and|from|here|speaking)\b|[.,!?]|$)"),
     ), "What is your full name?"),
     "other_party": ("Other party", (
-        re.compile(rf"(?:sent|issued|raised|emailed)\s+(?:the|an|my|that|our)\s+invoice\s+to\s+(?P<value>[A-Za-z][\w&'’ -]{{1,75}}?){PARTY_END}", re.IGNORECASE),
-        re.compile(rf"\binvoiced\s+(?P<value>[A-Za-z][\w&'’ -]{{1,75}}?){PARTY_END}", re.IGNORECASE),
-        re.compile(rf"\bthe\s+(?:client|customer|company)\s+(?:is|was)\s+(?P<value>[A-Za-z][\w&'’ -]{{1,75}}?){PARTY_END}", re.IGNORECASE),
+        re.compile(rf"(?:sent|issued|raised|emailed)\s+(?:the|an|my|that|our)\s+invoice\s+to\s+{PARTY}", re.IGNORECASE),
+        re.compile(rf"\binvoiced\s+{PARTY}", re.IGNORECASE),
+        re.compile(rf"\bthe\s+(?:client|customer|company)\s+(?:is|was)\s+{PARTY}", re.IGNORECASE),
     ), "Who did you invoice?"),
     "amount": ("Invoice amount", (re.compile(AMOUNT, re.IGNORECASE),), "What amount and currency are on the invoice?"),
     "sent_date": ("Invoice sent on", (
-        re.compile(rf"\b(?:sent|emailed|forwarded)\b(?P<gap>[^.!?]{{0,90}}?)(?:\b(?:on|dated)\s+(?:the\s+)?)?{ANY_DATE}", re.IGNORECASE),
+        re.compile(rf"\b(?:sent|emailed|forwarded)\b(?P<gap>(?:[^.!?]|{ABBREVIATION_DOT}){{0,90}}?)(?:\b(?:on|dated)\s+(?:the\s+)?)?{ANY_DATE}", re.IGNORECASE),
     ), "On what date did you send the invoice?"),
     "due_date": ("Payment due on", (
         re.compile(rf"\bdue(?:\s+date)?(?:\s+(?:was|is))?\s+(?:on\s+|by\s+|before\s+)?(?:the\s+)?{ANY_DATE}", re.IGNORECASE),
@@ -102,10 +112,19 @@ FIELDS = {
 
 LAND_FIELDS = {
     "client": FIELDS["client"],
-    "village": ("Village", (re.compile(r"\bvillage\s+(?:is|of|called)\s+(?P<value>[\w'’ -]{2,80}?)(?=\s+in\b|[.,!?]|$)", re.I),), "Which village is your field in?"),
+    "village": ("Village", (
+        re.compile(r"\bvillage\s+(?:is|of|called)\s+(?P<value>[\w'’ -]{2,80}?)(?=\s+in\b|[.,!?]|$)", re.I),
+        # "I am from Shirur village": the name is capitalised and comes right before "village".
+        re.compile(r"(?i:\b(?:from|in|at|near)\s+)(?P<value>[A-Z][\w'’-]+(?:\s+[A-Z][\w'’-]+){0,2})\s+(?i:village)\b"),
+    ), "Which village is your field in?"),
     "parcel": ("Gat or survey number", (re.compile(r"\b(?:gat|gut|survey)(?:\s+(?:number|no\.?))?\s+(?:is\s+)?(?P<value>\d{1,8}(?:[/-]\w{1,12})*)(?![\w/-])", re.I),), "Do you know the Gat or survey number from your papers?"),
-    "issue": ("What changed", (re.compile(r"\b(?P<value>(?:my|the)\s+neighbou?r\s+(?:has\s+)?moved\s+(?:the|a)\s+fence[^.!?]{0,100})", re.I),), "What changed at the edge of your field?"),
-    "observed_date": ("First noticed on", (re.compile(rf"\b(?:first\s+)?noticed(?:\s+it)?\s+on\s+{ANY_DATE}", re.I),), "When did you first see that the boundary had changed?"),
+    "issue": ("What changed", (re.compile(
+        r"\b(?P<value>(?:my|the)\s+neighbou?r\s+(?:has\s+)?(?:moved|shifted|pushed|extended)\s+"
+        r"(?:the|a|his|her|their|our)\s+(?:fence|boundary|wall|bund)[^.!?]{0,100})", re.I),), "What changed at the edge of your field?"),
+    "observed_date": ("First noticed on", (re.compile(
+        r"\b(?:first\s+)?(?:noticed|saw|spotted|found)"
+        r"(?:\s+(?:it|this|that|(?:the|a)\s+(?:new\s+)?(?:fence|boundary|wall|bund|change)))?"
+        rf"\s+on\s+{ANY_DATE}", re.I),), "When did you first see that the boundary had changed?"),
     "goal": ("What the farmer wants", (re.compile(r"\bI\s+(?:just\s+)?want\s+(?P<value>[^.!?]{3,110})", re.I),), "What would you like to happen next?"),
 }
 
@@ -149,11 +168,13 @@ date_key = parse_date
 
 
 def parse_amount(match):
-    """Return (currency, Decimal) so 'INR 18,000' and '18,000 rupees' match."""
-    symbol = (match["pre"] or match["post"] or "").casefold()
-    number = (match["n1"] or match["n2"] or "").replace(",", "")
+    """Return (currency, Decimal) so 'INR 18,000', '18,000 rupees' and '0.18 lakh' match."""
+    symbol = (match["pre"] or match["post"] or "inr").casefold()
+    number = (match["n1"] or match["n2"] or match["n3"] or "").replace(",", "")
+    scale = (match["s1"] or match["s2"] or match["s3"] or "").casefold().rstrip("s")
     try:
-        return CURRENCY_CODES.get(symbol, symbol.upper()), Decimal(number).normalize()
+        value = Decimal(number) * SCALES.get(scale, 1)
+        return CURRENCY_CODES.get(symbol, symbol.upper()), value.normalize()
     except InvalidOperation:
         return None
 
@@ -180,6 +201,9 @@ def extract(key, text, fields=FIELDS):
             span = match.span()
             if key in {"client", "other_party", "village", "parcel", "issue", "goal"}:
                 value = match["value"].strip(" ,-'’")
+                if key == "other_party":
+                    # "Pvt. Ltd." at the end of a sentence: drop the full stop so both spellings agree.
+                    value = value.rstrip(".")
                 if key == "client" and value and value.split()[0] in NOT_NAMES:
                     continue
                 if value:

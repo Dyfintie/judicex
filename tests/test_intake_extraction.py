@@ -84,6 +84,26 @@ class ConflictTests(unittest.TestCase):
         self.assertEqual(result["amount"]["status"], "suggested")
         self.assertEqual(result["amount"]["candidates"][0]["turns"], [1, 2, 3, 4])
 
+    def test_lakh_and_crore_amounts(self):
+        result = form(
+            "The invoice was for 1.5 lakh rupees.",
+            "It says Rs 1,50,000 on it.",
+            "So 1.5 lakh in total.",
+            "That is ₹1.5 lakhs.",
+        )
+        self.assertEqual(result["amount"]["status"], "suggested")
+        self.assertEqual(result["amount"]["candidates"][0]["turns"], [1, 2, 3, 4])
+        self.assertEqual(form("The contract was worth INR 2 crore.")["amount"]["value"], "INR 2 crore")
+        self.assertEqual(form("The invoice was for 2 lakh and 20,000 rupees.")["amount"]["status"], "conflicting")
+
+    def test_lakh_payment_is_a_hint(self):
+        field = form("They paid 1 lakh last week.")["amount"]
+        self.assertEqual(field["status"], "missing")
+        self.assertEqual(len(field["hints"]), 1)
+
+    def test_lakh_does_not_match_inside_words(self):
+        self.assertEqual(form("I had 2 lakhsmi idols.")["amount"]["status"], "missing")
+
     def test_different_amounts_conflict(self):
         result = form("The invoice was for 18,000 rupees.", "Actually the invoice was INR 20,000.")
         self.assertEqual(result["amount"]["status"], "conflicting")
@@ -187,6 +207,47 @@ class FalsePositiveTests(unittest.TestCase):
         result = form("I sent the invoice to Northstar Studio by email on 12 November 2026.")
         self.assertEqual(result["other_party"]["value"], "Northstar Studio")
         self.assertEqual(result["sent_date"]["value"], "12 November 2026")
+
+    def test_other_party_keeps_company_suffix(self):
+        result = form(
+            "I sent the invoice to Northstar Studio Pvt. Ltd. on 12 November 2026.",
+            "I invoiced Northstar Studio Pvt. Ltd.",
+        )
+        self.assertEqual(result["other_party"]["status"], "suggested")
+        self.assertEqual(result["other_party"]["value"], "Northstar Studio Pvt. Ltd")
+        self.assertEqual(result["sent_date"]["value"], "12 November 2026")
+        self.assertEqual(form("I invoiced Acme Ltd. They never paid.")["other_party"]["value"], "Acme Ltd")
+        self.assertEqual(form("I invoiced Rao & Sons, Inc. last month.")["other_party"]["value"], "Rao & Sons")
+
+
+class FarmPhrasingTests(unittest.TestCase):
+    def land(self, *lines):
+        return suggestions([{"text": line} for line in lines], fields=LAND_FIELDS)
+
+    def test_village_before_the_word_village(self):
+        for line in ("I am from Shirur village.", "My field is in Shirur village.", "The village is Shirur."):
+            with self.subTest(line=line):
+                self.assertEqual(self.land(line)["village"]["value"], "Shirur")
+        self.assertEqual(self.land("I walked to the village yesterday.")["village"]["status"], "missing")
+
+    def test_other_ways_to_say_the_fence_moved(self):
+        for line in (
+            "The neighbour shifted the fence by two metres.",
+            "My neighbor pushed his boundary into my field.",
+            "My neighbour has moved the fence two feet.",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.land(line)["issue"]["status"], "suggested")
+
+    def test_other_ways_to_say_first_noticed(self):
+        for line in (
+            "I first saw it on 3 October 2026.",
+            "I noticed the new fence on 3 October 2026.",
+            "I spotted the change on 3 October 2026.",
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.land(line)["observed_date"]["value"], "3 October 2026")
+        self.assertEqual(self.land("I saw the lawyer on 3 October 2026.")["observed_date"]["status"], "missing")
 
 
 if __name__ == "__main__":
