@@ -100,3 +100,31 @@
  async function load(){const v=++version;const mid=window.ReviewUI.$('matter').value;if(!mid){badge.hidden=true;return;}try{const d=await api('/api/matter-review/'+encodeURIComponent(mid)+'/profile');if(v!==version)return;badge.hidden=!d.profile;badge.textContent=d.profile?'FICTIONAL DEMO · '+d.profile.name+' · '+d.profile.firm:'';}catch(e){badge.hidden=true;}}
  window.addEventListener('matterchange',load);window.addEventListener('review-ready',load);
 })();
+(() => {
+ const {node,api,tab,button,show}=window.ReviewUI;
+ const steps=[
+  ['timeline','1 · Introduce the case','Mira Sen is reviewing a fictional invoice dispute. Walk through the three source-linked events.'],
+  ['evidence','2 · Explain the conflict','The invoice says unpaid; the email claims a part-payment. Open both sources and identify the missing receipt.'],
+  ['compare','3 · Compare the invoices','Choose the original invoice and corrected version. Show the changed amount and due date.'],
+  ['reader','4 · Follow a citation','Select the payment reminder and open its fictional guidance citation beside the draft.'],
+  ['notebook','5 · Plan the follow-up','Show the pinned client questions. Add a note, then demonstrate Undo changes.'],
+  ['drafts','6 · Demonstrate approval','Review the pending revision and approve or reject it as the demo reviewer.'],
+  ['inbox','7 · Review outstanding work','Show the remaining evidence conflicts and unconfirmed dates.'],
+  ['export','8 · Share the case brief','Open the printable brief and choose Save as PDF. This ends the walkthrough.']
+ ];
+ const bar=node('section','');bar.className='presentation-bar';bar.hidden=true;bar.setAttribute('aria-label','Presentation controls');document.querySelector('.review-title').after(bar);
+ let index=0,presenting=false,mid='';
+ function render(){bar.replaceChildren(node('h2',steps[index][1]),node('p',steps[index][2]));
+  const prev=button('Previous',async()=>{index--;render();await show(steps[index][0]);});prev.disabled=index===0;
+  const next=button(index===steps.length-1?'Finish walkthrough':'Next step',async()=>{if(index===steps.length-1){presenting=false;bar.hidden=true;await show('presentation');return;}index++;render();await show(steps[index][0]);});
+  bar.append(prev,next,button('Exit presentation',()=>{presenting=false;bar.hidden=true;}));
+ }
+ tab('presentation','Presentation',async panel=>{
+  panel.append(node('h2','Guided showcase'),node('p','An eight-step walkthrough of the fictional Mira Sen matter. Use Next step to move between the real tools.'));
+  const d=await api(window.ReviewUI.url('profile'));
+  if(!d.profile?.fictional){panel.append(node('p','Load the fictional demo profile before starting a presentation.'),button('Open demo profile',()=>show('showcase')));return;}
+  panel.append(button('Start walkthrough',async()=>{mid=window.ReviewUI.$('matter').value;index=0;presenting=true;bar.hidden=false;render();await show(steps[0][0]);}),
+   button('Reset with a fresh demo copy',async()=>{const d=await api('/api/matter-review/demo',{fictional:true,showcase:true});location.href='/matter-review?matter='+encodeURIComponent(d.matter_id)+'&tab=presentation';}),node('p','Reset creates a fresh populated copy. Your previous rehearsal remains available.'));
+ });
+ window.addEventListener('matterchange',()=>{if(presenting&&window.ReviewUI.$('matter').value!==mid){presenting=false;bar.hidden=true;}});
+})();
