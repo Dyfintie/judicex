@@ -33,7 +33,7 @@
             row.append(link(m.title, m.id), node('p', m.client_name + ' · ' + m.summary));
             document.getElementById('homeMatters').append(row);
         }
-        if (!d.matters.length) document.getElementById('homeMatters').append(node('p', 'No matters yet. Use Demo mode or create a matter from the sidebar.'));
+        if (!d.matters.length) document.getElementById('homeMatters').append(node('p', 'No matters yet. Open the Northstar showcase or create a matter from the sidebar.'));
         for (const item of d.pending.slice(0, 20)) {
             const row = node('article', '');
             row.append(link(item.kind + ' · ' + item.matter_title, item.matter_id, item.tab), node('p', item.text));

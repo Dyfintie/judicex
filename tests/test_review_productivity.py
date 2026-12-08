@@ -132,7 +132,7 @@ class ProductivityTests(unittest.TestCase):
 
     def test_comparison_scope_and_changed_amount(self):
         docs = self.client.get(self.base + "timeline").json["documents"]
-        left = next(d for d in docs if d["title"] == "DEMO invoice 1042")
+        left = next(d for d in docs if d["title"] == "Invoice 1042")
         right = next(d for d in docs if "corrected" in d["title"])
         result = self.client.post(
             self.base + "compare", json={"left": left["id"], "right": right["id"]}
