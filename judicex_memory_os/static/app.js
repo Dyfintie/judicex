@@ -639,7 +639,6 @@ async function deleteChatSession(sessionId) {
   state.chatSessions = visibleChatSessions(payload.sessions);
   clearChatDraft(sessionId);
   if (state.activeChatSessionId === sessionId) {
-    clearChatDraft(state.activeChatSessionId);
     state.activeChatSessionId = "";
     recoverChatDraft("");
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
@@ -3540,10 +3539,9 @@ if (els.newChatBtn) {
     els.questionInput.value = "";
     resetQuestionInputHeight();
     clearChatDraft(state.activeChatSessionId);
-    clearChatDraft("new");
-    recoveredDraftKey = chatDraftKey("new");
+    if (state.activeChatSessionId) clearChatDraft("new");
+    recoveredDraftKey = chatDraftKey("");
     state.activeChatSessionId = "";
-    recoverChatDraft("");
     try { localStorage.removeItem(CHAT_SESSION_KEY); } catch (error) {}
     state.recentUserTurns = [];
     els.messageList.replaceChildren();

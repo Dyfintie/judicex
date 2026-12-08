@@ -301,7 +301,7 @@
       }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='workspace-motion.css', v='2') }}">
-  <link rel="stylesheet" href="/static/productivity.css"></head>
+  <link rel="stylesheet" href="/static/productivity.css?v=2"></head>
   <body class="min-h-screen bg-page text-ink antialiased" data-theme="classic">
     <div id="app"
          data-default-model="{{ default_model }}"
@@ -778,6 +778,6 @@
     </script>
 
     <script src="{{ url_for('static', filename='workspace-motion.js', v='2') }}"></script>
-    <script src="{{ url_for('static', filename='app.js', v='workspace-review-1') }}"></script>
-  <script src="/static/command-palette.js"></script><script src="/static/workspace-undo.js"></script></body>
+    <script src="{{ url_for('static', filename='app.js', v='workspace-review-2') }}"></script>
+  <script src="/static/command-palette.js?v=2"></script><script src="/static/workspace-undo.js"></script></body>
 </html>

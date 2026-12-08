@@ -265,7 +265,10 @@ def rehearse(base_url, *, restart_app, sample=None, headed=False, profile="invoi
             expect(lawyer.locator("#next-step")).to_have_text("What would you like to happen next?")
             share(LAND_STORY[5])
             expect(lawyer.locator("#field-goal")).to_have_value("someone to measure the field")
-            expect(lawyer.locator("#next-questions .question-card")).to_have_count(0)
+            remaining = lawyer.locator("#next-questions .question-card")
+            expect(remaining).to_have_count(2)
+            expect(remaining.nth(0)).to_contain_text("How big is your field, in acres or guntha?")
+            expect(remaining.nth(1)).to_contain_text("About how far did the fence or boundary move?")
         else:
             for line in STORY[:2]:
                 share(line)

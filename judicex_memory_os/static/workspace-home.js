@@ -10,6 +10,7 @@
         return a;
     };
     const formatRecentDate = value => {
+        if ((typeof value !== "number" && typeof value !== "string") || value === "") return "recently";
         const date = new Date(value);
         return Number.isNaN(date.getTime()) ? 'recently' : date.toLocaleString();
     };
