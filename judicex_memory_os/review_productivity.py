@@ -90,3 +90,28 @@ def register_productivity(bp, store_factory):
                 journal(store,matter_id,'matter_review_records',key,before,'Delete note' if request.method=='DELETE' else 'Edit or archive note' if previous else 'Add note')
                 store.commit()
             return jsonify(items=records(store,matter_id,'note'))
+
+    @bp.post('/api/matter-review/<matter_id>/compare')
+    def compare_documents(matter_id):
+        import difflib
+        import re
+        with store_factory() as store:
+            matter(store,matter_id)
+            data=payload()
+            left=source(store,matter_id,field(data,'left',300))
+            right=source(store,matter_id,field(data,'right',300))
+            if left['id']==right['id']: raise BadRequest('Choose two different documents.')
+            if max(len(left['content']),len(right['content']))>100000:
+                raise BadRequest('Comparison supports documents up to 100,000 characters each.')
+            # Compare lines first, then word-level changes inside replaced blocks.
+            a,b=left['content'].splitlines(),right['content'].splitlines()
+            blocks=[]
+            for tag,i,j,k,l in difflib.SequenceMatcher(None,a,b,autojunk=False).get_opcodes():
+                old,new='\n'.join(a[i:j]),'\n'.join(b[k:l])
+                tokens=[]
+                if tag=='replace':
+                    x,y=re.findall(r'\s+|[^\s]+',old),re.findall(r'\s+|[^\s]+',new)
+                    for change,ai,aj,bi,bj in difflib.SequenceMatcher(None,x,y).get_opcodes():
+                        tokens.append(dict(kind=change,old=''.join(x[ai:aj]),new=''.join(y[bi:bj])))
+                blocks.append(dict(kind=tag,old=old,new=new,tokens=tokens))
+            return jsonify(left=left['title'],right=right['title'],blocks=blocks)

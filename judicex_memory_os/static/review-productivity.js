@@ -49,3 +49,20 @@
   }
  });
 })();
+(() => {
+ const {node,api,url,tab,form,picker}=window.ReviewUI;
+ tab('compare','Compare documents',async panel=>{
+  panel.append(node('h2','Compare document versions'),node('p','Choose two uploaded versions. Changes include dates, amounts, and wording; this is a textual comparison.'));
+  const timeline=await api(url('timeline'));const output=node('div','');
+  const f=form([['left','Earlier document'],['right','Later document']],async data=>{
+   const result=await api(url('compare'),data);output.replaceChildren(node('h3',result.left+' → '+result.right));
+   if(result.blocks.every(b=>b.kind==='equal'))output.append(node('p','The document text is identical.'));
+   for(const block of result.blocks){
+    const row=node('div','');row.className='reader-columns';const old=node('pre',''),next=node('pre','');
+    if(block.tokens.length){for(const t of block.tokens){old.append(node(t.kind==='equal'?'span':'del',t.old));next.append(node(t.kind==='equal'?'span':'ins',t.new));}}
+    else{old.append(node(block.kind==='equal'?'span':'del',block.old));next.append(node(block.kind==='equal'?'span':'ins',block.new));}
+    row.append(old,next);output.append(row);
+   }
+  },'Compare documents');picker(f,'left',timeline.documents);picker(f,'right',timeline.documents);panel.append(f,output);
+ });
+})();
