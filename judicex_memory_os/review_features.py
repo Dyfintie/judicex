@@ -691,7 +691,7 @@ def register_features(bp, store_factory):
                 "INSERT OR IGNORE INTO documents(id,title,kind,area,source_type,source_ref,content,metadata_json,created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                 (
                     "review-demo-source",
-                    "DEMO · Fictional payment guidance (not legal authority)",
+                    "Fictional payment guidance (not legal authority)",
                     "demo",
                     "demo",
                     "fictional",
@@ -704,7 +704,7 @@ def register_features(bp, store_factory):
             store.commit()
             matter_id = "demo:" + str(uuid4())
             store.create_matter(
-                "DEMO · Northstar unpaid invoice",
+                "Northstar unpaid invoice",
                 client_name="Fictional Northstar Studio",
                 summary="Fictional invoice dispute for team rehearsal. No real client data.",
                 matter_id=matter_id,
@@ -712,18 +712,18 @@ def register_features(bp, store_factory):
             )
             invoice = store.add_matter_document(
                 matter_id,
-                title="DEMO invoice 1042",
+                title="Invoice 1042",
                 kind="invoice",
-                content="FICTIONAL DEMO ONLY. Invoice 1042 issued on 2026-11-01. Northstar Studio billed Example Retail EUR 2400. Payment due on 2026-12-01. No payment has been received.",
+                content="FICTIONAL SHOWCASE DATA. Invoice 1042 issued on 2026-11-01. Northstar Studio billed Example Retail EUR 2400. Payment due on 2026-12-01. No payment has been received.",
             )["document"]
             email = store.add_matter_document(
                 matter_id,
-                title="DEMO client email",
+                title="Client payment email",
                 kind="email",
-                content="FICTIONAL DEMO ONLY. Email dated 2026-12-02. The client says: We paid EUR 1200 on 2026-11-28. Please check your records.",
+                content="FICTIONAL SHOWCASE DATA. Email dated 2026-12-02. The client says: We paid EUR 1200 on 2026-11-28. Please check your records.",
             )["document"]
             store.create_generated_artifact(
-                title="DEMO payment reminder",
+                title="Payment reminder",
                 matter_id=matter_id,
                 format="txt",
                 content="Dear Example Retail,\nOur records show invoice 1042 for EUR 2400 remains unpaid.\nPlease provide payment confirmation.\nFictional draft for review only.",
@@ -766,7 +766,7 @@ def register_features(bp, store_factory):
                 matter_id,
                 "voice",
                 dict(
-                    title="DEMO typed client statement",
+                    title="Typed client statement",
                     typed=True,
                     segments=[
                         dict(

@@ -27,18 +27,18 @@ with sync_playwright() as p:
     page.get_by_role("button", name="Exit presentation").click()
 
     page.get_by_role("button", name="Compare documents", exact=True).click()
-    page.locator("[name=left]").select_option(label="DEMO invoice 1042")
+    page.locator("[name=left]").select_option(label="Invoice 1042")
     page.locator("[name=right]").select_option(
-        label="DEMO invoice 1042 · corrected version"
+        label="Invoice 1042 · corrected version"
     )
     page.locator("#featureView form button").click()
     page.locator("#featureView ins").filter(has_text="2200").wait_for()
 
     page.get_by_role("button", name="Evidence reader", exact=True).click()
-    page.get_by_label("Draft", exact=True).select_option(label="DEMO payment reminder")
+    page.get_by_label("Draft", exact=True).select_option(label="Payment reminder")
     page.get_by_role(
         "button",
-        name="Citation · DEMO · Fictional payment guidance (not legal authority)",
+        name="Citation · Fictional payment guidance (not legal authority)",
     ).click()
     page.locator("#featureView mark").wait_for()
     assert "payment reminder" in page.locator("#featureView mark").inner_text()
@@ -70,8 +70,8 @@ with sync_playwright() as p:
 
     page.keyboard.press("Control+k")
     palette = page.get_by_role("dialog", name="Jump to a tool or matter")
-    palette.locator("input").fill("DEMO service agreement")
-    palette.get_by_role("link", name="Document · DEMO service agreement").click()
+    palette.locator("input").fill("Northstar service agreement")
+    palette.get_by_role("link", name="Document · Northstar service agreement").click()
     page.locator("#sourceDialog").wait_for(state="visible")
     page.get_by_role("button", name="Close source", exact=True).click()
     page.get_by_role("button", name="Review inbox", exact=True).click()

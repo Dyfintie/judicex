@@ -239,7 +239,7 @@
         button,
         tab
     } = window.ReviewUI;
-    tab('showcase', 'Demo profile', async panel => {
+    tab('showcase', 'Mira Sen profile', async panel => {
         panel.append(node('h2', 'Meet Mira Sen'), node('p', 'Adv. Mira Sen · Cedar & Finch Demo Chambers · mira.sen@example.test'), node('p', 'Fictional local profile, not a separate login. The sample includes an invoice dispute, corrected invoice, agreement, sources, chronology, notes, and draft reviews.'));
         panel.append(button('Load Mira Sen showcase', async () => {
             const d = await api('/api/matter-review/demo', {
@@ -265,7 +265,7 @@
             const d = await api('/api/matter-review/' + encodeURIComponent(mid) + '/profile');
             if (v !== version) return;
             badge.hidden = !d.profile;
-            badge.textContent = d.profile ? 'FICTIONAL DEMO · ' + d.profile.name + ' · ' + d.profile.firm : '';
+        badge.textContent = d.profile ? 'FICTIONAL SHOWCASE · ' + d.profile.name + ' · ' + d.profile.firm : '';
         } catch (e) {
             badge.hidden = true;
         }
@@ -328,7 +328,7 @@
         panel.append(node('h2', 'Guided showcase'), node('p', 'An eight-step walkthrough of the fictional Mira Sen matter. Use Next step to move between the real tools.'));
         const d = await api(window.ReviewUI.url('profile'));
         if (!d.profile?.fictional) {
-            panel.append(node('p', 'Load the fictional demo profile before starting a presentation.'), button('Open demo profile', () => show('showcase')));
+            panel.append(node('p', 'Load the fictional Mira Sen profile before starting a presentation.'), button('Open Mira Sen profile', () => show('showcase')));
             return;
         }
         panel.append(button('Start walkthrough', async () => {

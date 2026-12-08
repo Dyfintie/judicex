@@ -531,15 +531,15 @@
         button,
         tab
     } = window.ReviewUI;
-    tab('demo', 'Demo mode', async p => {
-        p.append(node('h2', 'Fictional team rehearsal'), node('p', 'Create a separate fictional matter containing an invoice, a conflicting client email, missing payment evidence, a draft reminder and a typed client statement. Existing matters are not modified.'), button('Create fictional demo matter', async () => {
+    tab('demo', 'Northstar showcase', async p => {
+        p.append(node('h2', 'Northstar showcase'), node('p', 'Create a separate fictional matter containing an invoice, a conflicting client email, missing payment evidence, a draft reminder and a typed client statement. Existing matters are not modified.'), button('Create Northstar showcase', async () => {
             const d = await api('/api/matter-review/demo', {
                 fictional: true
             });
             $('matter').add(new Option(d.title, d.matter_id));
             $('matter').value = d.matter_id;
             $('matter').dispatchEvent(new Event('change'));
-            $('status').textContent = 'Demo matter created. Open Timeline or Evidence map to begin.';
+            $('status').textContent = 'Northstar showcase created. Open Timeline or Evidence map to begin.';
         }));
     });
 })();
