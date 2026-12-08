@@ -30,3 +30,22 @@
     };
   });
 })();
+(() => {
+ const {node,api,url,button,tab,form,picker,show}=window.ReviewUI;
+ tab('notebook','Notebook',async panel=>{
+  panel.append(node('h2','Matter notebook'),node('p','Workspace notes and source excerpts. Notes stay in this local matter.'));
+  const [notes,timeline]=await Promise.all([api(url('notebook')),api(url('timeline'))]);let editing=null;
+  const f=form([['title','Title'],['content','Note or question','textarea'],['document_id','Source document'],['quote','Exact source excerpt','textarea']],async data=>{
+   await api(url('notebook'+(editing?'/'+encodeURIComponent(editing.id):'')),{...data,pinned:editing?.pinned||false,archived:editing?.archived||false},editing?'PATCH':'POST');await show('notebook');
+  });picker(f,'document_id',timeline.documents,true);f.elements.quote.required=false;panel.append(f);
+  const archived=node('details','');archived.append(node('summary','Archived notes'));panel.append(archived);
+  for(const n of notes.items.sort((a,b)=>Number(b.pinned)-Number(a.pinned))){
+   const row=node('article','');row.append(node('h3',(n.pinned?'Pinned · ':'')+n.title),node('p',n.content));
+   if(n.quote)row.append(node('blockquote',n.quote));if(n.document_id)row.append(button('Open source',()=>window.reviewSource(n.document_id)));
+   row.append(button('Edit note',()=>{editing=n;for(const key of ['title','content','document_id','quote'])f.elements[key].value=n[key]||'';f.elements.title.focus();}),
+    button(n.pinned?'Unpin':'Pin',async()=>{await api(url('notebook/'+n.id),{...n,pinned:!n.pinned},'PATCH');await show('notebook');}),
+    button(n.archived?'Restore note':'Archive note',async()=>{await api(url('notebook/'+n.id),{...n,archived:!n.archived},'PATCH');await show('notebook');}));
+   (n.archived?archived:panel).append(row);
+  }
+ });
+})();

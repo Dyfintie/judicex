@@ -59,3 +59,34 @@ def register_productivity(bp, store_factory):
 
     @bp.errorhandler(Conflict)
     def conflict(error): return jsonify(error=error.description),409
+
+    @bp.route('/api/matter-review/<matter_id>/notebook', methods=['GET','POST'])
+    @bp.route('/api/matter-review/<matter_id>/notebook/<note_id>', methods=['PATCH','DELETE'])
+    def notebook(matter_id, note_id=None):
+        with store_factory() as store:
+            matter(store,matter_id)
+            if request.method!='GET':
+                store.conn.execute('BEGIN IMMEDIATE')
+                previous=record(store,matter_id,'note',note_id) if note_id else None
+                if note_id and not previous: raise NotFound('Note not found.')
+                key=note_id or str(uuid4())
+                before=row_snapshot(store,'matter_review_records',key)
+                if request.method=='DELETE':
+                    store.conn.execute('DELETE FROM matter_review_records WHERE id=? AND matter_id=?',(key,matter_id))
+                else:
+                    data=payload()
+                    title=field(data,'title',200)
+                    content=field(data,'content',20000)
+                    doc_id=field(data,'document_id',300,False)
+                    quote=field(data,'quote',10000,False)
+                    if quote and not doc_id: raise BadRequest('Choose a source for this excerpt.')
+                    if doc_id:
+                        doc=source(store,matter_id,doc_id)
+                        if quote and quote not in doc['content']: raise BadRequest('Excerpt must match the source.')
+                    value=dict(title=title,content=content,document_id=doc_id,quote=quote,pinned=data.get('pinned') is True,archived=data.get('archived') is True)
+                    timestamp=now()
+                    store.conn.execute('INSERT INTO matter_review_records VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload,updated_at=excluded.updated_at',
+                        (key,matter_id,'note',json.dumps(value),timestamp,timestamp))
+                journal(store,matter_id,'matter_review_records',key,before,'Delete note' if request.method=='DELETE' else 'Edit or archive note' if previous else 'Add note')
+                store.commit()
+            return jsonify(items=records(store,matter_id,'note'))
