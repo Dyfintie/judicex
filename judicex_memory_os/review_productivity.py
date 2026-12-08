@@ -20,6 +20,26 @@ def journal(store, matter_id, table, key, before, label):
          json.dumps(after, sort_keys=True), label, now()))
 
 
+def inbox_items(store, matter_id=None):
+    items=[]
+    rows=store.conn.execute('SELECT id,title FROM matters'+(' WHERE id=?' if matter_id else ''), (matter_id,) if matter_id else ()).fetchall()
+    for m in rows:
+        def add(kind,text,tab,key):
+            items.append(dict(matter_id=m['id'],matter_title=m['title'],kind=kind,text=text,tab=tab,id=key))
+        for r in records(store,m['id'],'revision'):
+            if r['status']=='pending': add('Draft approval','Review draft proposed by '+r['reviewer'],'drafts',r['id'])
+        evidence=records(store,m['id'],'evidence')
+        resolved={e['claim'] for e in evidence if e['relation']=='resolved'}
+        for e in evidence:
+            if e['relation'] in {'missing','contradicts'} and e['claim'] not in resolved:
+                add('Missing evidence' if e['relation']=='missing' else 'Conflicting evidence',e['claim'],'evidence',e['id'])
+        dates=store.conn.execute("SELECT id,date_value,text FROM matter_facts WHERE matter_id=? AND (date_value<>'' OR fact_type='deadline')",(m['id'],)).fetchall()
+        for d in dates:
+            if not store.conn.execute('SELECT id FROM matter_events WHERE matter_id=? AND id=?',(m['id'],'deadline:'+d['id'])).fetchone():
+                add('Unconfirmed date',d['date_value']+' · '+d['text'],'deadlines',d['id'])
+    return items
+
+
 def register_productivity(bp, store_factory):
     with store_factory() as store:
         store.conn.execute('''CREATE TABLE IF NOT EXISTS review_undo (
@@ -115,3 +135,10 @@ def register_productivity(bp, store_factory):
                         tokens.append(dict(kind=change,old=''.join(x[ai:aj]),new=''.join(y[bi:bj])))
                 blocks.append(dict(kind=tag,old=old,new=new,tokens=tokens))
             return jsonify(left=left['title'],right=right['title'],blocks=blocks)
+
+    @bp.get('/api/review-inbox')
+    def review_inbox():
+        mid=request.args.get('matter')
+        with store_factory() as store:
+            if mid: matter(store,mid)
+            return jsonify(items=inbox_items(store,mid))

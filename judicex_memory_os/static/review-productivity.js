@@ -66,3 +66,16 @@
   },'Compare documents');picker(f,'left',timeline.documents);picker(f,'right',timeline.documents);panel.append(f,output);
  });
 })();
+(() => {
+ const {node,api,tab,show,button}=window.ReviewUI;
+ tab('inbox','Review inbox',async panel=>{
+  panel.append(node('h2','Review inbox'));
+  const filter=document.createElement('select');filter.setAttribute('aria-label','Inbox scope');filter.add(new Option('This matter','matter'));filter.add(new Option('All matters','all'));panel.append(filter);
+  const list=node('div','');panel.append(list);let version=0;
+  async function load(){const current=++version;const d=await api('/api/review-inbox'+(filter.value==='matter'?'?matter='+encodeURIComponent(window.ReviewUI.$('matter').value):''));if(current!==version)return;list.replaceChildren();
+   if(!d.items.length)list.append(node('p','No pending items in this scope.'));
+   for(const item of d.items){const row=node('article','');row.append(node('h3',item.kind),node('p',item.matter_title+' · '+item.text));const link=node('a','Review item');link.href='/matter-review?matter='+encodeURIComponent(item.matter_id)+'&tab='+item.tab;row.append(link);list.append(row);}
+  }
+  filter.onchange=()=>load().catch(e=>window.ReviewUI.$('status').textContent=e.message);await load();
+ });
+})();
