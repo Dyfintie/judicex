@@ -125,12 +125,20 @@
             button.disabled = false;
         }
     };
+    function awaitReady() {
+        load();
+        window.dispatchEvent(new Event('review-ready'));
+        const query = new URLSearchParams(location.search);
+        const tab = query.get('tab');
+        if (tab && document.querySelector(`[data-key="${CSS.escape(tab)}"]`)) window.ReviewUI.show(tab);
+        if (query.get('source')) window.reviewSource(query.get('source'));
+    }
     api('/api/state').then(data => {
         data.matters.forEach(m => el('matter').add(new Option(m.title, m.id)));
         if (data.matters.length) {
             const requested = new URLSearchParams(location.search).get('matter');
             if (data.matters.some(m => m.id === requested)) el('matter').value = requested;
-            load();
+            awaitReady();
         }
         else {
             el('eventForm').hidden = true;

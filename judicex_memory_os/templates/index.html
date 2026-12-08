@@ -301,7 +301,7 @@
       }
     </style>
     <link rel="stylesheet" href="{{ url_for('static', filename='workspace-motion.css', v='2') }}">
-  </head>
+  <link rel="stylesheet" href="/static/productivity.css"></head>
   <body class="min-h-screen bg-page text-ink antialiased" data-theme="classic">
     <div id="app"
          data-default-model="{{ default_model }}"
@@ -777,5 +777,5 @@
 
     <script src="{{ url_for('static', filename='workspace-motion.js', v='2') }}"></script>
     <script src="{{ url_for('static', filename='app.js', v='chat-cache-1') }}"></script>
-  </body>
+  <script src="/static/command-palette.js"></script></body>
 </html>
