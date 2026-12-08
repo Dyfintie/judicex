@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1500" height="1320" viewBox="0 0 1500 1320">
+<rect width="1500" height="1320" fill="#f5f3ee"/>
+<style>text{font-family:Georgia,serif} .item{font:15px sans-serif} .small{font:13px sans-serif}</style>
+<text x="54" y="55" font-size="34" fill="#202a31">Judicex · Contribution map</text>
+<text x="54" y="84" class="small" fill="#57616a">Grouped by segment · GitHub status verified 8 Dec 2026 · M = merged / PR = open for review</text>
+<rect x="530" y="108" width="440" height="58" rx="10" fill="#202a31"/>
+<text x="750" y="145" text-anchor="middle" font-size="24" fill="white">Shubham’s Judicex work</text>
+<path d="M750 166 V192 H270 V220" fill="none" stroke="#286756" stroke-width="2" opacity=".45"/>
+<rect x="45" y="220" width="455" height="455" rx="12" fill="white" stroke="#286756"/>
+<rect x="45" y="220" width="455" height="55" rx="12" fill="#286756"/>
+<text x="65" y="255" font-size="23" fill="white">English &amp; intake quality</text>
+<a href="https://github.com/Dyfintie/judicex/pull/1" target="_blank"><text x="63" y="305" class="item" fill="#26343b">M #1 · English intake demo</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/12" target="_blank"><text x="63" y="334" class="item" fill="#26343b">M #12 · Full parcel numbers</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/13" target="_blank"><text x="63" y="363" class="item" fill="#26343b">M #13 · Pending source statements</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/14" target="_blank"><text x="63" y="392" class="item" fill="#26343b">M #14 · Linux test command</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/15" target="_blank"><text x="63" y="421" class="item" fill="#26343b">M #15 · Invite-aware uploads</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/16" target="_blank"><text x="63" y="450" class="item" fill="#26343b">M #16 · Transcript citation navigation</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/17" target="_blank"><text x="63" y="479" class="item" fill="#26343b">M #17 · Workspace English copy</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/18" target="_blank"><text x="63" y="508" class="item" fill="#26343b">M #18 · Export &amp; OCR text</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/19" target="_blank"><text x="63" y="537" class="item" fill="#26343b">M #19 · Upload &amp; PDF labels</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/20" target="_blank"><text x="63" y="566" class="item" fill="#26343b">M #20 · Draft warnings &amp; citations</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/21" target="_blank"><text x="63" y="595" class="item" fill="#26343b">M #21 · Source import descriptions</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/22" target="_blank"><text x="63" y="624" class="item" fill="#26343b">M #22 · Source-check warnings</text></a>
+<path d="M750 166 V192 H755 V220" fill="none" stroke="#3e5d98" stroke-width="2" opacity=".45"/>
+<rect x="530" y="220" width="455" height="455" rx="12" fill="white" stroke="#3e5d98"/>
+<rect x="530" y="220" width="455" height="55" rx="12" fill="#3e5d98"/>
+<text x="550" y="255" font-size="23" fill="white">Themes, UI &amp; motion</text>
+<a href="https://github.com/Dyfintie/judicex/pull/30" target="_blank"><text x="548" y="305" class="item" fill="#26343b">M #30 · Persistent theme selector</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/31" target="_blank"><text x="548" y="334" class="item" fill="#26343b">M #31 · Classic + nine theme cards</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/34" target="_blank"><text x="548" y="363" class="item" fill="#26343b">M #34 · Accessible UI animations</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/35" target="_blank"><text x="548" y="392" class="item" fill="#26343b">M #35 · Smooth transitions</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/36" target="_blank"><text x="548" y="421" class="item" fill="#26343b">M #36 · Remove heading banner</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/47" target="_blank"><text x="548" y="450" class="item" fill="#26343b">PR #47 · Earlier composer border proposal</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/58" target="_blank"><text x="548" y="479" class="item" fill="#26343b">PR #58 · Editorial review design</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/59" target="_blank"><text x="548" y="508" class="item" fill="#26343b">PR #59 · Theme-aware composer border</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/60" target="_blank"><text x="548" y="537" class="item" fill="#26343b">PR #60 · Wordmark hover polish</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/61" target="_blank"><text x="548" y="566" class="item" fill="#26343b">PR #61 · Review link + shared theme</text></a>
+<path d="M750 166 V192 H1240 V220" fill="none" stroke="#725386" stroke-width="2" opacity=".45"/>
+<rect x="1015" y="220" width="455" height="455" rx="12" fill="white" stroke="#725386"/>
+<rect x="1015" y="220" width="455" height="55" rx="12" fill="#725386"/>
+<text x="1035" y="255" font-size="23" fill="white">Chat architecture &amp; reliability</text>
+<a href="https://github.com/Dyfintie/judicex/pull/23" target="_blank"><text x="1033" y="305" class="item" fill="#26343b">M #23 · Hide empty chat sessions</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/37" target="_blank"><text x="1033" y="334" class="item" fill="#26343b">M #37 · Recent conversation cache</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/38" target="_blank"><text x="1033" y="363" class="item" fill="#26343b">M #38 · Optimistic sends &amp; retries</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/39" target="_blank"><text x="1033" y="392" class="item" fill="#26343b">M #39 · Paginated message history</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/40" target="_blank"><text x="1033" y="421" class="item" fill="#26343b">M #40 · Cross-tab cache invalidation</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/41" target="_blank"><text x="1033" y="450" class="item" fill="#26343b">M #41 · Provider cache hints &amp; usage</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/42" target="_blank"><text x="1033" y="479" class="item" fill="#26343b">M #42 · Retry / logout race checks</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/70" target="_blank"><text x="1033" y="508" class="item" fill="#26343b">PR #70 · Draft &amp; workspace recovery</text></a>
+<path d="M750 166 V192 H270 V710" fill="none" stroke="#8b542e" stroke-width="2" opacity=".45"/>
+<rect x="45" y="710" width="455" height="455" rx="12" fill="white" stroke="#8b542e"/>
+<rect x="45" y="710" width="455" height="55" rx="12" fill="#8b542e"/>
+<text x="65" y="745" font-size="23" fill="white">Matter review &amp; evidence</text>
+<a href="https://github.com/Dyfintie/judicex/pull/48" target="_blank"><text x="63" y="795" class="item" fill="#26343b">PR #48 · Source-linked timeline</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/49" target="_blank"><text x="63" y="824" class="item" fill="#26343b">PR #49 · Claim / evidence map</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/50" target="_blank"><text x="63" y="853" class="item" fill="#26343b">PR #50 · Citation explorer</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/51" target="_blank"><text x="63" y="882" class="item" fill="#26343b">PR #51 · Draft diff &amp; approvals</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/52" target="_blank"><text x="63" y="911" class="item" fill="#26343b">PR #52 · What changed? brief</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/53" target="_blank"><text x="63" y="940" class="item" fill="#26343b">PR #53 · Deadline candidate review</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/54" target="_blank"><text x="63" y="969" class="item" fill="#26343b">PR #54 · Client follow-up builder</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/55" target="_blank"><text x="63" y="998" class="item" fill="#26343b">PR #55 · Matter health checks</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/56" target="_blank"><text x="63" y="1027" class="item" fill="#26343b">PR #56 · Voice evidence &amp; timestamps</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/64" target="_blank"><text x="63" y="1056" class="item" fill="#26343b">PR #64 · Split-screen evidence reader</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/67" target="_blank"><text x="63" y="1085" class="item" fill="#26343b">PR #67 · Document version comparison</text></a>
+<path d="M750 166 V192 H755 V710" fill="none" stroke="#386675" stroke-width="2" opacity=".45"/>
+<rect x="530" y="710" width="455" height="455" rx="12" fill="white" stroke="#386675"/>
+<rect x="530" y="710" width="455" height="55" rx="12" fill="#386675"/>
+<text x="550" y="745" font-size="23" fill="white">Productivity &amp; navigation</text>
+<a href="https://github.com/Dyfintie/judicex/pull/63" target="_blank"><text x="548" y="795" class="item" fill="#26343b">PR #63 · Ctrl+K command palette</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/65" target="_blank"><text x="548" y="824" class="item" fill="#26343b">PR #65 · Timeline / notebook undo</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/66" target="_blank"><text x="548" y="853" class="item" fill="#26343b">PR #66 · Source-linked notebook</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/68" target="_blank"><text x="548" y="882" class="item" fill="#26343b">PR #68 · Review inbox</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/69" target="_blank"><text x="548" y="911" class="item" fill="#26343b">PR #69 · Resume-work home</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/71" target="_blank"><text x="548" y="940" class="item" fill="#26343b">PR #71 · Print / save PDF case brief</text></a>
+<path d="M750 166 V192 H1240 V710" fill="none" stroke="#80534f" stroke-width="2" opacity=".45"/>
+<rect x="1015" y="710" width="455" height="455" rx="12" fill="white" stroke="#80534f"/>
+<rect x="1015" y="710" width="455" height="55" rx="12" fill="#80534f"/>
+<text x="1035" y="745" font-size="23" fill="white">Demo, showcase &amp; rehearsal</text>
+<a href="https://github.com/Dyfintie/judicex/pull/57" target="_blank"><text x="1033" y="795" class="item" fill="#26343b">PR #57 · Fictional matter demo</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/72" target="_blank"><text x="1033" y="824" class="item" fill="#26343b">PR #72 · Mira Sen populated profile</text></a>
+<a href="https://github.com/Dyfintie/judicex/pull/73" target="_blank"><text x="1033" y="853" class="item" fill="#26343b">PR #73 · Guided presentation + QA</text></a>
+<text x="54" y="1210" font-size="21" fill="#6c5a50">Earlier experiments (closed, not shipped)</text>
+<text x="54" y="1240" class="item" fill="#6c5a50">Neo-Brutalist theme proposals: #24, #25, #27–#29. Later theme work uses Classic and selectable palettes.</text>
+<text x="54" y="1273" class="small" fill="#57616a">Open PRs are implemented in the local preview, not merged into main. New series: #63 → #73 after #61.</text>
+</svg>

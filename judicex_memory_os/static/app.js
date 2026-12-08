@@ -4074,6 +4074,7 @@ async function sendChatTurn(turn) {
       });
       turn.sessionId = session.id;
       state.activeChatSessionId = session.id;
+      recoveredDraftKey = 'judicex.unsent.' + session.id;
       try { localStorage.setItem(CHAT_SESSION_KEY, session.id); } catch (_) {}
     }
     if (turn.securityVersion !== chatSecurityVersion) return;
